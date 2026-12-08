@@ -1,0 +1,134 @@
+@startuml
+skinparam classAttributeIconSize 0
+
+' --- ENTITIES ---
+class Client {
+  +id: int
+  +full_name: str
+  +address: str
+  +phone: str
+  +email: str
+}
+
+class Car {
+  +id: int
+  +brand: str
+  +model: str
+  +car_type: str
+  +release_year: int
+  +market_value: float
+  +daily_rate: float
+  +deposit_amount: float
+  +status: str
+}
+
+class Rental {
+  +id: int
+  +issue_date: date
+  +expected_return_date: date
+  +actual_return_date: date
+  +deposit_paid: float
+  +deposit_returned: bool
+  +base_cost: float
+  +fine_amount: float
+  +total_cost: float
+  -state: IRentalState
+  -observers: List<IRentalObserver>
+  +set_state(state: IRentalState)
+  +confirm_issue()
+  +process_return(is_damaged: bool)
+  +attach(observer: IRentalObserver)
+  +notify(event_type: str, amount: float)
+}
+
+class FinancialTransaction {
+  +id: int
+  +type: str
+  +amount: float
+  +timestamp: datetime
+}
+
+Client "1" -- "0..*" Rental : оформлює >
+Car "1" -- "0..*" Rental : здається в >
+Rental "1" -- "1..*" FinancialTransaction : породжує >
+
+' --- GOF 1: STRATEGY (Pricing) ---
+interface IPricingStrategy {
+  +calculate_base_cost(car: Car, days: int): float
+}
+
+class StandardPricingStrategy implements IPricingStrategy {
+  +calculate_base_cost(car: Car, days: int): float
+}
+
+class LongTermDiscountStrategy implements IPricingStrategy {
+  -discount_rate: float
+  +calculate_base_cost(car: Car, days: int): float
+}
+
+class VehicleAgePricingStrategy implements IPricingStrategy {
+  +calculate_base_cost(car: Car, days: int): float
+}
+
+Rental ..> IPricingStrategy : використовує >
+
+' --- GOF 2: DECORATOR (Fines & Total Cost) ---
+interface IRentalCostComponent {
+  +get_cost(): float
+  +get_description(): str
+}
+
+class BaseRentalCost implements IRentalCostComponent {
+  -amount: float
+  +get_cost(): float
+  +get_description(): str
+}
+
+abstract class CostDecorator implements IRentalCostComponent {
+  #wrapped: IRentalCostComponent
+  +get_cost(): float
+  +get_description(): str
+}
+
+class DamagedReturnPenaltyDecorator extends CostDecorator {
+  -damage_fee: float
+  +get_cost(): float
+  +get_description(): str
+}
+
+class LateReturnPenaltyDecorator extends CostDecorator {
+  -overdue_days: int
+  +get_cost(): float
+  +get_description(): str
+}
+
+Rental ..> IRentalCostComponent : розраховує фінал >
+
+' --- GOF 3: STATE (Lifecycle) ---
+interface IRentalState {
+  +issue_car(rental: Rental)
+  +return_car(rental: Rental, is_damaged: bool)
+}
+
+class PendingDepositState implements IRentalState
+class ActiveRentalState implements IRentalState
+class CompletedState implements IRentalState
+class FinedState implements IRentalState
+
+Rental o-- IRentalState
+
+' --- GOF 4: OBSERVER (Financial & Status Sync) ---
+interface IRentalObserver {
+  +update(rental: Rental, event_type: str, amount: float)
+}
+
+class FinancialAuditObserver implements IRentalObserver {
+  +update(rental: Rental, event_type: str, amount: float)
+}
+
+class CarStatusObserver implements IRentalObserver {
+  +update(rental: Rental, event_type: str, amount: float)
+}
+
+Rental o-- IRentalObserver
+@enduml

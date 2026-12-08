@@ -1,0 +1,47 @@
+@startuml
+left to right direction
+skinparam packageStyle rectangle
+
+actor "Гість" as Guest
+actor "Клієнт" as Client
+actor "Адміністратор" as Admin
+
+Client -|> Guest
+
+rectangle "Інформаційна система прокату автомобілів" {
+  usecase "Перегляд каталогу вільних авто" as UC1
+  usecase "Розрахунок попередньої вартості" as UC2
+  usecase "Обов'язкова реєстрація\n(ПІБ, адреса, телефон)" as UC3
+  usecase "Авторизація в системі" as UC4
+  
+  usecase "Оформлення заявки на прокат" as UC5
+  usecase "Перегляд історії власних угод" as UC6
+  
+  usecase "Управління автопарком (CRUD)" as UC7
+  usecase "Видача авто та фіксація застави" as UC8
+  usecase "Прийом авто та перевірка стану" as UC9
+  usecase "Нарахування штрафу за\nненалежний вигляд" as UC10
+  usecase "Повернення застави клієнту" as UC11
+  usecase "Формування звіту по зайнятості авто" as UC12
+  usecase "Формування фінансового звіту" as UC13
+}
+
+Guest --> UC1
+Guest --> UC2
+Guest --> UC3
+Guest --> UC4
+
+Client --> UC5
+Client --> UC6
+UC5 ..> UC2 : <<include>>
+
+Admin --> UC4
+Admin --> UC7
+Admin --> UC8
+Admin --> UC9
+Admin --> UC12
+Admin --> UC13
+
+UC9 ..> UC10 : <<extend>>
+UC9 ..> UC11 : <<include>>
+@enduml
