@@ -1,0 +1,308 @@
+from datetime import date
+from typing import Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+
+from database import Base, engine, get_db
+from models import Client, Car, Rental
+from schemas import (
+    AuthResponse, CarCreate, CarOut, CarUpdate, ClientLogin, ClientOut,
+    ClientRegister, CostCalculation, FinancialReport, FinancialCarReport,
+    OccupancyItem, OccupancyReport, OccupancySummary, RentalCreate,
+    RentalOut, RentalReturn,
+)
+from seed import seed_database
+from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
+from domain.observers import FinancialAuditObserver, CarStatusObserver
+from domain.rental_state import RentalContext
+
+
+app = FastAPI(
+    title="Car Rental Management API",
+    description="REST API системи прокату та фінансового обліку автомобілів",
+    version="1.0.0",
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.on_event("startup")
+def startup() -> None:
+    Base.metadata.create_all(bind=engine)
+    seed_database()
+
+
+@app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
+def register(payload: ClientRegister, db: Session = Depends(get_db)):
+    if db.query(Client).filter(
+        (Client.email == payload.email) | (Client.phone == payload.phone)
+    ).first():
+        raise HTTPException(status_code=409, detail="Клієнт з таким email або телефоном вже існує")
+
+    client = Client(
+        full_name=payload.full_name,
+        address=payload.address,
+        phone=payload.phone,
+        email=str(payload.email),
+        password=payload.password,
+        is_admin=False,
+    )
+    db.add(client)
+    db.commit()
+    db.refresh(client)
+    return {"message": "Реєстрація успішна", "client": client}
+
+
+@app.post("/api/auth/login", response_model=AuthResponse)
+def login(payload: ClientLogin, db: Session = Depends(get_db)):
+    client = db.query(Client).filter(
+        Client.email == str(payload.email),
+        Client.password == payload.password,
+    ).first()
+    if not client:
+        raise HTTPException(status_code=401, detail="Невірний email або пароль")
+    return {"message": "Вхід успішний", "client": client}
+
+
+@app.get("/api/cars", response_model=list[CarOut])
+def list_cars(
+    status: Optional[str] = Query(default=None),
+    brand: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Car)
+    if status:
+        query = query.filter(Car.status == status)
+    if brand:
+        query = query.filter(Car.brand.ilike(f"%{brand}%"))
+    return query.order_by(Car.brand, Car.model).all()
+
+
+@app.get("/api/cars/{car_id}", response_model=CarOut)
+def get_car(car_id: int, db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
+    return car
+
+
+@app.post("/api/cars", response_model=CarOut, status_code=201)
+def create_car(payload: CarCreate, db: Session = Depends(get_db)):
+    car = Car(**payload.model_dump())
+    db.add(car)
+    db.commit()
+    db.refresh(car)
+    return car
+
+
+@app.put("/api/cars/{car_id}", response_model=CarOut)
+def update_car(car_id: int, payload: CarUpdate, db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
+
+    changes = payload.model_dump(exclude_unset=True)
+    if "status" in changes and changes["status"] not in {"available", "rented", "maintenance"}:
+        raise HTTPException(status_code=422, detail="Неприпустимий статус автомобіля")
+    for field, value in changes.items():
+        setattr(car, field, value)
+    db.commit()
+    db.refresh(car)
+    return car
+
+
+@app.delete("/api/cars/{car_id}", status_code=204)
+def delete_car(car_id: int, db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
+    if car.rentals:
+        raise HTTPException(status_code=409, detail="Автомобіль має угоди і не може бути видалений")
+    db.delete(car)
+    db.commit()
+    return None
+
+
+@app.get("/api/rentals", response_model=list[RentalOut])
+def list_rentals(
+    client_id: Optional[int] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    query = db.query(Rental)
+    if client_id:
+        query = query.filter(Rental.client_id == client_id)
+    if status:
+        query = query.filter(Rental.status == status)
+    return query.order_by(Rental.id.desc()).all()
+
+
+@app.post("/api/rentals", response_model=RentalOut, status_code=201)
+def create_rental(payload: RentalCreate, db: Session = Depends(get_db)):
+    client = db.query(Client).filter(Client.id == payload.client_id).first()
+    if not client:
+        raise HTTPException(status_code=404, detail="Клієнта не знайдено")
+    car = db.query(Car).filter(Car.id == payload.car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
+    if car.status != "available":
+        raise HTTPException(status_code=409, detail="Автомобіль зараз недоступний")
+    if payload.expected_return_date < payload.issue_date:
+        raise HTTPException(status_code=422, detail="Дата повернення раніше дати видачі")
+
+    days = (payload.expected_return_date - payload.issue_date).days
+    if days < 1:
+        raise HTTPException(status_code=422, detail="Термін прокату має бути хоча б одна доба")
+
+    strategy = VehicleAgeAndTermPricingStrategy()
+    base_cost = strategy.calculate_base_cost(car, days)
+
+    rental = Rental(
+        client_id=payload.client_id,
+        car_id=payload.car_id,
+        issue_date=payload.issue_date,
+        expected_return_date=payload.expected_return_date,
+        deposit_paid=0,
+        deposit_returned=False,
+        base_cost=base_cost,
+        total_cost=base_cost,
+        fine_amount=0,
+        status="pending",
+    )
+    db.add(rental)
+    db.commit()
+    db.refresh(rental)
+    return rental
+
+
+@app.post("/api/rentals/{rental_id}/issue", response_model=RentalOut)
+def issue_rental(rental_id: int, db: Session = Depends(get_db)):
+    rental = db.query(Rental).filter(Rental.id == rental_id).first()
+    if not rental:
+        raise HTTPException(status_code=404, detail="Угоду не знайдено")
+
+    context = RentalContext(rental)
+    context.attach(FinancialAuditObserver(db))
+    context.attach(CarStatusObserver())
+    try:
+        context.issue_car()
+        db.commit()
+        db.refresh(rental)
+        return rental
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.post("/api/rentals/{rental_id}/return", response_model=RentalOut)
+def return_rental(rental_id: int, payload: RentalReturn, db: Session = Depends(get_db)):
+    rental = db.query(Rental).filter(Rental.id == rental_id).first()
+    if not rental:
+        raise HTTPException(status_code=404, detail="Угоду не знайдено")
+    if payload.actual_return_date < rental.issue_date:
+        raise HTTPException(status_code=422, detail="Фактична дата повернення раніше дати видачі")
+
+    context = RentalContext(rental)
+    context.attach(FinancialAuditObserver(db))
+    context.attach(CarStatusObserver())
+    try:
+        context.return_car(payload.actual_return_date, payload.is_damaged, payload.damage_fee)
+        db.commit()
+        db.refresh(rental)
+        return rental
+    except ValueError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
+
+
+@app.post("/api/cost/calculate", response_model=CostCalculation)
+def calculate_cost(car_id: int, days: int = Query(gt=0), db: Session = Depends(get_db)):
+    car = db.query(Car).filter(Car.id == car_id).first()
+    if not car:
+        raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
+    base_cost = VehicleAgeAndTermPricingStrategy().calculate_base_cost(car, days)
+    return {
+        "car_id": car.id,
+        "days": days,
+        "base_cost": base_cost,
+        "deposit_amount": car.deposit_amount,
+        "daily_rate": car.daily_rate,
+    }
+
+
+@app.get("/api/reports/occupancy", response_model=OccupancyReport)
+def occupancy_report(db: Session = Depends(get_db)):
+    cars = db.query(Car).order_by(Car.brand, Car.model).all()
+    items = []
+    summary = {"total_cars": len(cars), "available": 0, "rented": 0, "maintenance": 0}
+
+    for car in cars:
+        if car.status in summary:
+            summary[car.status] += 1
+        rental_count = len(car.rentals)
+        active_rental_count = sum(1 for rental in car.rentals if rental.status in {"pending", "active"})
+        items.append(OccupancyItem(
+            car_id=car.id,
+            brand=car.brand,
+            model=car.model,
+            status=car.status,
+            rental_count=rental_count,
+            active_rental_count=active_rental_count,
+        ))
+
+    return {"summary": OccupancySummary(**summary), "cars": items}
+
+
+@app.get("/api/reports/financial", response_model=FinancialReport)
+def financial_report(db: Session = Depends(get_db)):
+    cars = db.query(Car).order_by(Car.brand, Car.model).all()
+    reports = []
+    rental_revenue_total = 0.0
+    fine_revenue_total = 0.0
+    active_deposits_total = 0.0
+
+    for car in cars:
+        rental_revenue = round(sum(
+            rental.base_cost for rental in car.rentals
+            if rental.status in {"completed", "fined"}
+        ), 2)
+        fine_revenue = round(sum(rental.fine_amount for rental in car.rentals), 2)
+        active_deposits = round(sum(
+            rental.deposit_paid for rental in car.rentals
+            if rental.status in {"pending", "active"} and not rental.deposit_returned
+        ), 2)
+        profit = round(rental_revenue + fine_revenue - car.market_value, 2)
+        payback = round(
+            ((rental_revenue + fine_revenue) / car.market_value * 100) if car.market_value else 0,
+            2,
+        )
+
+        reports.append(FinancialCarReport(
+            car_id=car.id,
+            brand=car.brand,
+            model=car.model,
+            rental_revenue=rental_revenue,
+            fine_revenue=fine_revenue,
+            active_deposits=active_deposits,
+            market_value=car.market_value,
+            profit=profit,
+            payback_percent=payback,
+        ))
+        rental_revenue_total += rental_revenue
+        fine_revenue_total += fine_revenue
+        active_deposits_total += active_deposits
+
+    return {
+        "cars": reports,
+        "rental_revenue_total": round(rental_revenue_total, 2),
+        "fine_revenue_total": round(fine_revenue_total, 2),
+        "active_deposits_total": round(active_deposits_total, 2),
+    }
