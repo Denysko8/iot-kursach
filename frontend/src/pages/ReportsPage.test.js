@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { api } from "../api/client";
 import ReportsPage from "./ReportsPage";
 
@@ -21,6 +21,12 @@ test("renders occupancy and financial report totals", async () => {
       available: 1,
       rented: 1,
       maintenance: 0,
+      period_start: "2030-07-01",
+      period_end: "2030-07-12",
+      period_days: 12,
+      occupied_car_days: 6,
+      fleet_capacity_car_days: 24,
+      utilization_percent: 25,
     },
     cars: [
       {
@@ -30,7 +36,7 @@ test("renders occupancy and financial report totals", async () => {
         status: "rented",
         rental_count: 2,
         active_rental_count: 1,
-        rented_days: 18,
+        period_rented_days: 6,
         expected_free_date: "2030-07-12",
       },
     ],
@@ -56,11 +62,25 @@ test("renders occupancy and financial report totals", async () => {
 
   render(<ReportsPage />);
 
-  expect(await screen.findByText("Завантаженість")).toBeInTheDocument();
-  expect(screen.getByText("50%")).toBeInTheDocument();
+  expect(await screen.findByText("Завантаженість за період")).toBeInTheDocument();
+  expect(screen.getByText(/25\s*%/)).toBeInTheDocument();
   expect(screen.getByText("2030-07-12")).toBeInTheDocument();
   expect(screen.getByText("Загальний дохід")).toBeInTheDocument();
   expect(screen.getByText("26%")).toBeInTheDocument();
   expect(api.getOccupancyReport).toHaveBeenCalledTimes(1);
   expect(api.getFinancialReport).toHaveBeenCalledTimes(1);
+
+  fireEvent.change(screen.getByLabelText("Початок періоду"), {
+    target: { value: "2030-07-01" },
+  });
+  fireEvent.change(screen.getByLabelText("Кінець періоду"), {
+    target: { value: "2030-07-12" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Оновити звіт" }));
+  await waitFor(() => {
+    expect(api.getOccupancyReport).toHaveBeenLastCalledWith(
+      "2030-07-01",
+      "2030-07-12"
+    );
+  });
 });

@@ -71,6 +71,9 @@ export const api = {
     }),
   calculateCost: (carId, days) =>
     request(`/cost/calculate?car_id=${carId}&days=${days}`, { method: "POST" }),
-  getOccupancyReport: () => request("/reports/occupancy"),
+  getOccupancyReport: (startDate, endDate) =>
+    request(
+      `/reports/occupancy?start_date=${encodeURIComponent(startDate)}&end_date=${encodeURIComponent(endDate)}`
+    ),
   getFinancialReport: () => request("/reports/financial"),
 };
