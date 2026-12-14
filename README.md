@@ -43,3 +43,10 @@ cd backend
 
 Tests use a temporary in-memory SQLite database and do not modify the local
 development database.
+
+Run the Create React App UI tests from `frontend/`:
+
+```powershell
+cd frontend
+npm test -- --watchAll=false
+```
