@@ -3,7 +3,7 @@ import { api } from "../api/client";
 import { useAuth } from "../context/AuthContext";
 
 export default function AuthPage({ setPage }) {
-  const { setUser } = useAuth();
+  const { setSession } = useAuth();
   const [mode, setMode] = useState("login");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -22,7 +22,7 @@ export default function AuthPage({ setPage }) {
     setLoading(true);
     try {
       const response = await api.login(login.email, login.password);
-      setUser(response.client);
+      setSession(response);
       setPage(response.client.is_admin ? "admin" : "catalog");
     } catch (err) {
       setError(err.message);
@@ -37,7 +37,7 @@ export default function AuthPage({ setPage }) {
     setLoading(true);
     try {
       const response = await api.register(register);
-      setUser(response.client);
+      setSession(response);
       setPage("catalog");
     } catch (err) {
       setError(err.message);
@@ -71,7 +71,7 @@ export default function AuthPage({ setPage }) {
             <label>Адреса<input required minLength="3" value={register.address} onChange={(e) => setRegister({ ...register, address: e.target.value })} /></label>
             <label>Телефон<input required minLength="7" value={register.phone} onChange={(e) => setRegister({ ...register, phone: e.target.value })} /></label>
             <label>Email<input type="email" required value={register.email} onChange={(e) => setRegister({ ...register, email: e.target.value })} /></label>
-            <label>Пароль<input type="password" required minLength="6" value={register.password} onChange={(e) => setRegister({ ...register, password: e.target.value })} /></label>
+            <label>Пароль<input type="password" required minLength="8" value={register.password} onChange={(e) => setRegister({ ...register, password: e.target.value })} /></label>
             <button className="button primary" disabled={loading}>{loading ? "Реєстрація..." : "Зареєструватися"}</button>
           </form>
         )}

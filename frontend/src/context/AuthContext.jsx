@@ -1,34 +1,47 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 const AuthContext = createContext(null);
-const STORAGE_KEY = "car_rental_user";
+const STORAGE_KEY = "car_rental_session";
+
+function readSession() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    return stored?.access_token && stored?.user ? stored : null;
+  } catch {
+    return null;
+  }
+}
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(STORAGE_KEY)) || null;
-    } catch {
-      return null;
-    }
-  });
+  const [session, setSessionState] = useState(readSession);
+  const user = session?.user || null;
+
+  const setSession = useCallback((authResponse) => {
+    setSessionState({
+      user: authResponse.client,
+      access_token: authResponse.access_token,
+    });
+  }, []);
+
+  const logout = useCallback(() => setSessionState(null), []);
 
   useEffect(() => {
-    if (user) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+    if (session) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
     } else {
       localStorage.removeItem(STORAGE_KEY);
     }
-  }, [user]);
+  }, [session]);
 
   const value = useMemo(
     () => ({
       user,
-      setUser,
-      logout: () => setUser(null),
+      setSession,
+      logout,
       isAdmin: Boolean(user?.is_admin),
       isClient: Boolean(user && !user.is_admin),
     }),
-    [user]
+    [user, setSession, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,11 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "../api/client";
-import { useAuth } from "../context/AuthContext";
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
 export default function CatalogPage({ setPage }) {
-  const { user } = useAuth();
   const [cars, setCars] = useState([]);
   const [type, setType] = useState("all");
   const [availableOnly, setAvailableOnly] = useState(true);
@@ -70,7 +68,6 @@ export default function CatalogPage({ setPage }) {
     setError("");
     try {
       await api.createRental({
-        client_id: user.id,
         car_id: selectedCar.id,
         issue_date: issueDate,
         expected_return_date: returnDate,

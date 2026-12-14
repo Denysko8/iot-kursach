@@ -8,7 +8,7 @@ export default function MyRentalsPage() {
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api.getRentals(`?client_id=${user.id}`).then(setRentals).catch((err) => setError(err.message));
+    api.getRentals().then(setRentals).catch((err) => setError(err.message));
   }, [user.id]);
 
   return (
