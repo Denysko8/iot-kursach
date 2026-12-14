@@ -3,6 +3,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from database import Base, engine, get_db
@@ -14,6 +15,7 @@ from schemas import (
     RentalOut, RentalReturn,
 )
 from seed import seed_database
+from security import create_access_token, get_token_subject, hash_password, verify_password
 from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
 from domain.observers import FinancialAuditObserver, CarStatusObserver
 from domain.rental_state import RentalContext
@@ -33,11 +35,54 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+bearer_scheme = HTTPBearer(auto_error=False)
+
 
 @app.on_event("startup")
 def startup() -> None:
     Base.metadata.create_all(bind=engine)
     seed_database()
+
+
+def get_current_user(
+    credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> Client:
+    if credentials is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Потрібна авторизація",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    client_id = get_token_subject(credentials.credentials)
+    if client_id is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Недійсний або прострочений токен",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+    client = db.query(Client).filter(Client.id == client_id).first()
+    if not client:
+        raise HTTPException(
+            status_code=401,
+            detail="Обліковий запис не знайдено",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return client
+
+
+def require_admin(current_user: Client = Depends(get_current_user)) -> Client:
+    if not current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Потрібні права адміністратора")
+    return current_user
+
+
+def require_customer(current_user: Client = Depends(get_current_user)) -> Client:
+    if current_user.is_admin:
+        raise HTTPException(status_code=403, detail="Операція доступна лише клієнту")
+    return current_user
 
 
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
@@ -52,24 +97,29 @@ def register(payload: ClientRegister, db: Session = Depends(get_db)):
         address=payload.address,
         phone=payload.phone,
         email=str(payload.email),
-        password=payload.password,
+        password=hash_password(payload.password),
         is_admin=False,
     )
     db.add(client)
     db.commit()
     db.refresh(client)
-    return {"message": "Реєстрація успішна", "client": client}
+    return {
+        "message": "Реєстрація успішна",
+        "client": client,
+        "access_token": create_access_token(client.id),
+    }
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
 def login(payload: ClientLogin, db: Session = Depends(get_db)):
-    client = db.query(Client).filter(
-        Client.email == str(payload.email),
-        Client.password == payload.password,
-    ).first()
-    if not client:
+    client = db.query(Client).filter(Client.email == str(payload.email)).first()
+    if not client or not verify_password(payload.password, client.password):
         raise HTTPException(status_code=401, detail="Невірний email або пароль")
-    return {"message": "Вхід успішний", "client": client}
+    return {
+        "message": "Вхід успішний",
+        "client": client,
+        "access_token": create_access_token(client.id),
+    }
 
 
 @app.get("/api/cars", response_model=list[CarOut])
@@ -95,7 +145,11 @@ def get_car(car_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/api/cars", response_model=CarOut, status_code=201)
-def create_car(payload: CarCreate, db: Session = Depends(get_db)):
+def create_car(
+    payload: CarCreate,
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     car = Car(**payload.model_dump())
     db.add(car)
     db.commit()
@@ -104,7 +158,12 @@ def create_car(payload: CarCreate, db: Session = Depends(get_db)):
 
 
 @app.put("/api/cars/{car_id}", response_model=CarOut)
-def update_car(car_id: int, payload: CarUpdate, db: Session = Depends(get_db)):
+def update_car(
+    car_id: int,
+    payload: CarUpdate,
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     car = db.query(Car).filter(Car.id == car_id).first()
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
@@ -120,7 +179,11 @@ def update_car(car_id: int, payload: CarUpdate, db: Session = Depends(get_db)):
 
 
 @app.delete("/api/cars/{car_id}", status_code=204)
-def delete_car(car_id: int, db: Session = Depends(get_db)):
+def delete_car(
+    car_id: int,
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     car = db.query(Car).filter(Car.id == car_id).first()
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
@@ -136,9 +199,12 @@ def list_rentals(
     client_id: Optional[int] = Query(default=None),
     status: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
+    current_user: Client = Depends(get_current_user),
 ):
     query = db.query(Rental)
-    if client_id:
+    if not current_user.is_admin:
+        query = query.filter(Rental.client_id == current_user.id)
+    elif client_id is not None:
         query = query.filter(Rental.client_id == client_id)
     if status:
         query = query.filter(Rental.status == status)
@@ -146,10 +212,11 @@ def list_rentals(
 
 
 @app.post("/api/rentals", response_model=RentalOut, status_code=201)
-def create_rental(payload: RentalCreate, db: Session = Depends(get_db)):
-    client = db.query(Client).filter(Client.id == payload.client_id).first()
-    if not client:
-        raise HTTPException(status_code=404, detail="Клієнта не знайдено")
+def create_rental(
+    payload: RentalCreate,
+    db: Session = Depends(get_db),
+    current_user: Client = Depends(require_customer),
+):
     car = db.query(Car).filter(Car.id == payload.car_id).first()
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
@@ -166,7 +233,7 @@ def create_rental(payload: RentalCreate, db: Session = Depends(get_db)):
     base_cost = strategy.calculate_base_cost(car, days)
 
     rental = Rental(
-        client_id=payload.client_id,
+        client_id=current_user.id,
         car_id=payload.car_id,
         issue_date=payload.issue_date,
         expected_return_date=payload.expected_return_date,
@@ -184,7 +251,11 @@ def create_rental(payload: RentalCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/api/rentals/{rental_id}/issue", response_model=RentalOut)
-def issue_rental(rental_id: int, db: Session = Depends(get_db)):
+def issue_rental(
+    rental_id: int,
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     rental = db.query(Rental).filter(Rental.id == rental_id).first()
     if not rental:
         raise HTTPException(status_code=404, detail="Угоду не знайдено")
@@ -203,7 +274,12 @@ def issue_rental(rental_id: int, db: Session = Depends(get_db)):
 
 
 @app.post("/api/rentals/{rental_id}/return", response_model=RentalOut)
-def return_rental(rental_id: int, payload: RentalReturn, db: Session = Depends(get_db)):
+def return_rental(
+    rental_id: int,
+    payload: RentalReturn,
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     rental = db.query(Rental).filter(Rental.id == rental_id).first()
     if not rental:
         raise HTTPException(status_code=404, detail="Угоду не знайдено")
@@ -239,7 +315,10 @@ def calculate_cost(car_id: int, days: int = Query(gt=0), db: Session = Depends(g
 
 
 @app.get("/api/reports/occupancy", response_model=OccupancyReport)
-def occupancy_report(db: Session = Depends(get_db)):
+def occupancy_report(
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     cars = db.query(Car).order_by(Car.brand, Car.model).all()
     items = []
     summary = {"total_cars": len(cars), "available": 0, "rented": 0, "maintenance": 0}
@@ -278,7 +357,10 @@ def occupancy_report(db: Session = Depends(get_db)):
 
 
 @app.get("/api/reports/financial", response_model=FinancialReport)
-def financial_report(db: Session = Depends(get_db)):
+def financial_report(
+    db: Session = Depends(get_db),
+    _admin: Client = Depends(require_admin),
+):
     cars = db.query(Car).order_by(Car.brand, Car.model).all()
     reports = []
     rental_revenue_total = 0.0

@@ -1,16 +1,46 @@
+import os
 from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal
 from models import Client, Car, Rental, FinancialTransaction
+from security import hash_password, is_password_hash
 
 
 def seed_database() -> None:
     Base.metadata.create_all(bind=engine)
     db: Session = SessionLocal()
+    production_mode = os.getenv("APP_ENV", "development").lower() == "production"
     try:
+        existing_clients = db.query(Client).all()
+        passwords_migrated = False
+        for client in existing_clients:
+            if not is_password_hash(client.password):
+                client.password = hash_password(client.password)
+                passwords_migrated = True
+
         if db.query(Client).count() > 0:
+            if passwords_migrated:
+                db.commit()
+            return
+
+        if production_mode:
+            admin_password = os.getenv("CAR_RENTAL_ADMIN_PASSWORD")
+            if not admin_password or len(admin_password) < 12:
+                raise RuntimeError(
+                    "Set CAR_RENTAL_ADMIN_PASSWORD to a value of at least 12 characters "
+                    "before seeding a production database"
+                )
+            db.add(Client(
+                full_name="Адміністратор Системи",
+                address="Налаштуйте адресу адміністратора",
+                phone="+380000000000",
+                email="admin@rent.local",
+                password=hash_password(admin_password),
+                is_admin=True,
+            ))
+            db.commit()
             return
 
         admin = Client(
@@ -18,7 +48,7 @@ def seed_database() -> None:
             address="м. Київ, вул. Центральна, 1",
             phone="+380500000001",
             email="admin@rent.local",
-            password="admin123",
+            password=hash_password("admin123"),
             is_admin=True,
         )
         client_one = Client(
@@ -26,7 +56,7 @@ def seed_database() -> None:
             address="м. Київ, вул. Хрещатик, 10",
             phone="+380501111111",
             email="ivan@example.com",
-            password="client123",
+            password=hash_password("client123"),
             is_admin=False,
         )
         client_two = Client(
@@ -34,7 +64,7 @@ def seed_database() -> None:
             address="м. Львів, вул. Личаківська, 25",
             phone="+380502222222",
             email="maria@example.com",
-            password="client123",
+            password=hash_password("client123"),
             is_admin=False,
         )
         db.add_all([admin, client_one, client_two])

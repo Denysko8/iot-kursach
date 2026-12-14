@@ -13,7 +13,7 @@ class ClientRegister(BaseModel):
     address: str = Field(min_length=3, max_length=300)
     phone: str = Field(min_length=7, max_length=30)
     email: str = Field(min_length=3, max_length=254)
-    password: str = Field(min_length=6, max_length=128)
+    password: str = Field(min_length=8, max_length=128)
 
 
 class ClientLogin(BaseModel):
@@ -33,6 +33,8 @@ class ClientOut(ORMModel):
 class AuthResponse(BaseModel):
     message: str
     client: ClientOut
+    access_token: str
+    token_type: str = "bearer"
 
 
 class CarBase(BaseModel):
@@ -66,7 +68,6 @@ class CarOut(ORMModel, CarBase):
 
 
 class RentalCreate(BaseModel):
-    client_id: int = Field(gt=0)
     car_id: int = Field(gt=0)
     issue_date: date
     expected_return_date: date
