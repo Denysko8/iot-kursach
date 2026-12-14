@@ -249,6 +249,20 @@ def occupancy_report(db: Session = Depends(get_db)):
             summary[car.status] += 1
         rental_count = len(car.rentals)
         active_rental_count = sum(1 for rental in car.rentals if rental.status in {"pending", "active"})
+        rented_days = 0
+        active_returns = []
+        for rental in car.rentals:
+            if rental.actual_return_date:
+                period_end = rental.actual_return_date
+            elif rental.status in {"pending", "active"}:
+                period_end = date.today()
+                active_returns.append(rental.expected_return_date)
+            else:
+                period_end = rental.issue_date
+            period_start = rental.issue_date
+            if period_end >= period_start:
+                rented_days += (period_end - period_start).days + 1
+        expected_free_date = max(active_returns) if active_returns else None
         items.append(OccupancyItem(
             car_id=car.id,
             brand=car.brand,
@@ -256,6 +270,8 @@ def occupancy_report(db: Session = Depends(get_db)):
             status=car.status,
             rental_count=rental_count,
             active_rental_count=active_rental_count,
+            rented_days=rented_days,
+            expected_free_date=expected_free_date,
         ))
 
     return {"summary": OccupancySummary(**summary), "cars": items}

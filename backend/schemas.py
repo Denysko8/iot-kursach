@@ -114,6 +114,8 @@ class OccupancyItem(BaseModel):
     status: str
     rental_count: int
     active_rental_count: int
+    rented_days: int
+    expected_free_date: Optional[date] = None
 
 
 class OccupancySummary(BaseModel):
