@@ -1,134 +1,195 @@
 @startuml
 skinparam classAttributeIconSize 0
+hide empty members
 
-' --- ENTITIES ---
-class Client {
-  +id: int
-  +full_name: str
-  +address: str
-  +phone: str
-  +email: str
+package "SQLAlchemy models" {
+  class Client {
+    +id: int
+    +full_name: str
+    +address: str
+    +phone: str
+    +email: str
+    +password: str
+    +is_admin: bool
+    +rentals: List[Rental]
+  }
+
+  class Car {
+    +id: int
+    +brand: str
+    +model: str
+    +car_type: str
+    +release_year: int
+    +market_value: float
+    +daily_rate: float
+    +deposit_amount: float
+    +status: str
+    +rentals: List[Rental]
+  }
+
+  class Rental {
+    +id: int
+    +client_id: int
+    +car_id: int
+    +issue_date: date
+    +expected_return_date: date
+    +actual_return_date: Optional[date]
+    +deposit_paid: float
+    +deposit_returned: bool
+    +base_cost: float
+    +fine_amount: float
+    +total_cost: float
+    +status: str
+    +client: Client
+    +car: Car
+    +transactions: List[FinancialTransaction]
+  }
+
+  class FinancialTransaction {
+    +id: int
+    +rental_id: int
+    +type: str
+    +amount: float
+    +description: Optional[str]
+    +timestamp: datetime
+  }
+
+  Client "1" -- "0..*" Rental : rentals
+  Car "1" -- "0..*" Rental : rentals
+  Rental "1" -- "0..*" FinancialTransaction : transactions
 }
 
-class Car {
-  +id: int
-  +brand: str
-  +model: str
-  +car_type: str
-  +release_year: int
-  +market_value: float
-  +daily_rate: float
-  +deposit_amount: float
-  +status: str
+package "Strategy — pricing_strategy.py" {
+  interface IPricingStrategy {
+    +calculate_base_cost(car: Car, days: int): float
+  }
+
+  class StandardPricingStrategy {
+    +calculate_base_cost(car: Car, days: int): float
+  }
+
+  class VehicleAgeAndTermPricingStrategy {
+    +calculate_base_cost(car: Car, days: int): float
+  }
+
+  IPricingStrategy <|.. StandardPricingStrategy
+  IPricingStrategy <|.. VehicleAgeAndTermPricingStrategy
 }
 
-class Rental {
-  +id: int
-  +issue_date: date
-  +expected_return_date: date
-  +actual_return_date: date
-  +deposit_paid: float
-  +deposit_returned: bool
-  +base_cost: float
-  +fine_amount: float
-  +total_cost: float
-  -state: IRentalState
-  -observers: List<IRentalObserver>
-  +set_state(state: IRentalState)
-  +confirm_issue()
-  +process_return(is_damaged: bool)
-  +attach(observer: IRentalObserver)
-  +notify(event_type: str, amount: float)
+package "Decorator — cost_decorator.py" {
+  interface IRentalCostComponent {
+    +get_cost(): float
+    +get_description(): str
+  }
+
+  class BaseRentalCost {
+    -_amount: float
+    +__init__(amount: float)
+    +get_cost(): float
+    +get_description(): str
+  }
+
+  abstract class CostDecorator {
+    #_wrapped: IRentalCostComponent
+    +__init__(wrapped: IRentalCostComponent)
+    +get_cost(): float
+    +get_description(): str
+  }
+
+  class DamagedReturnPenaltyDecorator {
+    -_damage_fee: float
+    +__init__(wrapped: IRentalCostComponent, damage_fee: float)
+    +get_cost(): float
+    +get_description(): str
+  }
+
+  class LateReturnPenaltyDecorator {
+    -_penalty: float
+    +__init__(wrapped: IRentalCostComponent, overdue_days: int, daily_rate: float)
+    +get_cost(): float
+    +get_description(): str
+  }
+
+  IRentalCostComponent <|.. BaseRentalCost
+  IRentalCostComponent <|.. CostDecorator
+  CostDecorator <|-- DamagedReturnPenaltyDecorator
+  CostDecorator <|-- LateReturnPenaltyDecorator
+  CostDecorator o-- IRentalCostComponent : wraps
 }
 
-class FinancialTransaction {
-  +id: int
-  +type: str
-  +amount: float
-  +timestamp: datetime
+package "State — rental_state.py" {
+  class RentalContext {
+    -rental: Rental
+    -_state: IRentalState
+    -_observers: List[IRentalObserver]
+    +__init__(rental: Rental)
+    -_resolve_state(status: str): IRentalState
+    +attach(observer: IRentalObserver)
+    +notify(event_type: str, amount: float = 0.0, note: str = "")
+    +set_state(state: IRentalState)
+    +issue_car()
+    +return_car(actual_return: date, is_damaged: bool, damage_fee: float = 0.0)
+  }
+
+  interface IRentalState {
+    +issue_car(ctx: RentalContext)
+    +return_car(ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float)
+  }
+
+  class PendingDepositState {
+    +issue_car(ctx: RentalContext)
+    +return_car(ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float)
+  }
+
+  class ActiveRentalState {
+    +issue_car(ctx: RentalContext)
+    +return_car(ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float)
+  }
+
+  class CompletedState {
+    +issue_car(ctx: RentalContext)
+    +return_car(ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float)
+  }
+
+  class FinedState {
+    +issue_car(ctx: RentalContext)
+    +return_car(ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float)
+  }
+
+  IRentalState <|.. PendingDepositState
+  IRentalState <|.. ActiveRentalState
+  IRentalState <|.. CompletedState
+  IRentalState <|.. FinedState
+  RentalContext o-- Rental : context for
+  RentalContext --> IRentalState : current state
 }
 
-Client "1" -- "0..*" Rental : оформлює >
-Car "1" -- "0..*" Rental : здається в >
-Rental "1" -- "1..*" FinancialTransaction : породжує >
+package "Observer — observers.py" {
+  interface IRentalObserver {
+    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+  }
 
-' --- GOF 1: STRATEGY (Pricing) ---
-interface IPricingStrategy {
-  +calculate_base_cost(car: Car, days: int): float
+  class FinancialAuditObserver {
+    -db: Session
+    +__init__(db: Session)
+    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+  }
+
+  class CarStatusObserver {
+    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+  }
+
+  IRentalObserver <|.. FinancialAuditObserver
+  IRentalObserver <|.. CarStatusObserver
+  RentalContext o-- "0..*" IRentalObserver : notifies
 }
 
-class StandardPricingStrategy implements IPricingStrategy {
-  +calculate_base_cost(car: Car, days: int): float
-}
+ActiveRentalState ..> IRentalCostComponent : builds final cost
+ActiveRentalState ..> BaseRentalCost : creates
+ActiveRentalState ..> LateReturnPenaltyDecorator : applies when overdue
+ActiveRentalState ..> DamagedReturnPenaltyDecorator : applies when damaged
+VehicleAgeAndTermPricingStrategy ..> Car : calculates price for
+FinancialAuditObserver ..> FinancialTransaction : records
+CarStatusObserver ..> Car : updates status
 
-class LongTermDiscountStrategy implements IPricingStrategy {
-  -discount_rate: float
-  +calculate_base_cost(car: Car, days: int): float
-}
-
-class VehicleAgePricingStrategy implements IPricingStrategy {
-  +calculate_base_cost(car: Car, days: int): float
-}
-
-Rental ..> IPricingStrategy : використовує >
-
-' --- GOF 2: DECORATOR (Fines & Total Cost) ---
-interface IRentalCostComponent {
-  +get_cost(): float
-  +get_description(): str
-}
-
-class BaseRentalCost implements IRentalCostComponent {
-  -amount: float
-  +get_cost(): float
-  +get_description(): str
-}
-
-abstract class CostDecorator implements IRentalCostComponent {
-  #wrapped: IRentalCostComponent
-  +get_cost(): float
-  +get_description(): str
-}
-
-class DamagedReturnPenaltyDecorator extends CostDecorator {
-  -damage_fee: float
-  +get_cost(): float
-  +get_description(): str
-}
-
-class LateReturnPenaltyDecorator extends CostDecorator {
-  -overdue_days: int
-  +get_cost(): float
-  +get_description(): str
-}
-
-Rental ..> IRentalCostComponent : розраховує фінал >
-
-' --- GOF 3: STATE (Lifecycle) ---
-interface IRentalState {
-  +issue_car(rental: Rental)
-  +return_car(rental: Rental, is_damaged: bool)
-}
-
-class PendingDepositState implements IRentalState
-class ActiveRentalState implements IRentalState
-class CompletedState implements IRentalState
-class FinedState implements IRentalState
-
-Rental o-- IRentalState
-
-' --- GOF 4: OBSERVER (Financial & Status Sync) ---
-interface IRentalObserver {
-  +update(rental: Rental, event_type: str, amount: float)
-}
-
-class FinancialAuditObserver implements IRentalObserver {
-  +update(rental: Rental, event_type: str, amount: float)
-}
-
-class CarStatusObserver implements IRentalObserver {
-  +update(rental: Rental, event_type: str, amount: float)
-}
-
-Rental o-- IRentalObserver
 @enduml
