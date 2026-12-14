@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 from typing import Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -220,14 +220,28 @@ def create_rental(
     car = db.query(Car).filter(Car.id == payload.car_id).first()
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
-    if car.status != "available":
-        raise HTTPException(status_code=409, detail="Автомобіль зараз недоступний")
+    if payload.issue_date < date.today():
+        raise HTTPException(status_code=422, detail="Дата видачі не може бути в минулому")
     if payload.expected_return_date < payload.issue_date:
         raise HTTPException(status_code=422, detail="Дата повернення раніше дати видачі")
 
     days = (payload.expected_return_date - payload.issue_date).days
     if days < 1:
         raise HTTPException(status_code=422, detail="Термін прокату має бути хоча б одна доба")
+
+    overlapping_rental = db.query(Rental).filter(
+        Rental.car_id == car.id,
+        Rental.status.in_(("pending", "active")),
+        Rental.issue_date < payload.expected_return_date,
+        Rental.expected_return_date > payload.issue_date,
+    ).first()
+    if overlapping_rental:
+        raise HTTPException(
+            status_code=409,
+            detail="На цей автомобіль уже є заявка або угода на обрані дати",
+        )
+    if car.status != "available":
+        raise HTTPException(status_code=409, detail="Автомобіль зараз недоступний")
 
     strategy = VehicleAgeAndTermPricingStrategy()
     base_cost = strategy.calculate_base_cost(car, days)
@@ -314,33 +328,93 @@ def calculate_cost(car_id: int, days: int = Query(gt=0), db: Session = Depends(g
     }
 
 
+def _rental_days_in_period(
+    rentals: list[Rental],
+    period_start: date,
+    period_end: date,
+    today: date,
+) -> int:
+    period_end_exclusive = period_end + timedelta(days=1)
+    occupied_intervals = []
+
+    for rental in rentals:
+        rental_end = rental.actual_return_date or rental.expected_return_date
+        if rental.status == "active" and rental.actual_return_date is None:
+            rental_end = max(rental_end, today + timedelta(days=1))
+
+        interval_start = max(rental.issue_date, period_start)
+        interval_end = min(rental_end, period_end_exclusive)
+        if interval_start < interval_end:
+            occupied_intervals.append((interval_start, interval_end))
+
+    occupied_intervals.sort()
+    occupied_days = 0
+    merged_start = None
+    merged_end = None
+    for interval_start, interval_end in occupied_intervals:
+        if merged_end is None:
+            merged_start, merged_end = interval_start, interval_end
+        elif interval_start <= merged_end:
+            merged_end = max(merged_end, interval_end)
+        else:
+            occupied_days += (merged_end - merged_start).days
+            merged_start, merged_end = interval_start, interval_end
+
+    if merged_start is not None and merged_end is not None:
+        occupied_days += (merged_end - merged_start).days
+    return occupied_days
+
+
 @app.get("/api/reports/occupancy", response_model=OccupancyReport)
 def occupancy_report(
+    start_date: Optional[date] = Query(default=None),
+    end_date: Optional[date] = Query(default=None),
     db: Session = Depends(get_db),
     _admin: Client = Depends(require_admin),
 ):
+    today = date.today()
+    if start_date is None and end_date is None:
+        start_date = today.replace(day=1)
+        end_date = today
+    elif start_date is None or end_date is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Потрібно вказати і початкову, і кінцеву дату звіту",
+        )
+    if end_date < start_date:
+        raise HTTPException(
+            status_code=422,
+            detail="Кінцева дата звіту не може бути раніше початкової",
+        )
+
+    period_days = (end_date - start_date).days + 1
     cars = db.query(Car).order_by(Car.brand, Car.model).all()
     items = []
-    summary = {"total_cars": len(cars), "available": 0, "rented": 0, "maintenance": 0}
+    summary = {
+        "total_cars": len(cars),
+        "available": 0,
+        "rented": 0,
+        "maintenance": 0,
+    }
 
     for car in cars:
         if car.status in summary:
             summary[car.status] += 1
         rental_count = len(car.rentals)
-        active_rental_count = sum(1 for rental in car.rentals if rental.status in {"pending", "active"})
-        rented_days = 0
+        active_rental_count = sum(
+            1 for rental in car.rentals
+            if rental.status in {"pending", "active"}
+        )
         active_returns = []
         for rental in car.rentals:
-            if rental.actual_return_date:
-                period_end = rental.actual_return_date
-            elif rental.status in {"pending", "active"}:
-                period_end = date.today()
+            if rental.status in {"pending", "active"}:
                 active_returns.append(rental.expected_return_date)
-            else:
-                period_end = rental.issue_date
-            period_start = rental.issue_date
-            if period_end >= period_start:
-                rented_days += (period_end - period_start).days + 1
+        period_rented_days = _rental_days_in_period(
+            car.rentals,
+            start_date,
+            end_date,
+            today,
+        )
         expected_free_date = max(active_returns) if active_returns else None
         items.append(OccupancyItem(
             car_id=car.id,
@@ -349,9 +423,26 @@ def occupancy_report(
             status=car.status,
             rental_count=rental_count,
             active_rental_count=active_rental_count,
-            rented_days=rented_days,
+            period_rented_days=period_rented_days,
             expected_free_date=expected_free_date,
         ))
+
+    occupied_car_days = sum(item.period_rented_days for item in items)
+    fleet_capacity_car_days = len(cars) * period_days
+    utilization_percent = round(
+        occupied_car_days / fleet_capacity_car_days * 100
+        if fleet_capacity_car_days
+        else 0,
+        2,
+    )
+    summary.update({
+        "period_start": start_date,
+        "period_end": end_date,
+        "period_days": period_days,
+        "occupied_car_days": occupied_car_days,
+        "fleet_capacity_car_days": fleet_capacity_car_days,
+        "utilization_percent": utilization_percent,
+    })
 
     return {"summary": OccupancySummary(**summary), "cars": items}
 

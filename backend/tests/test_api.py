@@ -155,6 +155,66 @@ def test_customer_cannot_access_admin_routes_or_other_customers_rentals(
     )
 
 
+def test_rejects_overlapping_bookings_but_allows_back_to_back_dates(
+    api_client, test_database
+):
+    ids = test_database["ids"]
+    customer_headers = auth_headers(
+        login(api_client, "customer@test.local", "customer-test-password")
+    )
+    existing_start = date.today() + timedelta(days=3)
+    existing_end = existing_start + timedelta(days=3)
+
+    with test_database["session_factory"]() as db:
+        db.add(Rental(
+            client_id=ids["other_customer_id"],
+            car_id=ids["new_car_id"],
+            issue_date=existing_start,
+            expected_return_date=existing_end,
+            deposit_paid=0,
+            deposit_returned=False,
+            base_cost=3000,
+            fine_amount=0,
+            total_cost=3000,
+            status="pending",
+        ))
+        db.commit()
+
+    overlapping = api_client.post(
+        "/api/rentals",
+        headers=customer_headers,
+        json={
+            "car_id": ids["new_car_id"],
+            "issue_date": (existing_end - timedelta(days=1)).isoformat(),
+            "expected_return_date": (existing_end + timedelta(days=2)).isoformat(),
+        },
+    )
+    assert overlapping.status_code == 409
+    assert "обрані дати" in overlapping.json()["detail"]
+
+    back_to_back = api_client.post(
+        "/api/rentals",
+        headers=customer_headers,
+        json={
+            "car_id": ids["new_car_id"],
+            "issue_date": existing_end.isoformat(),
+            "expected_return_date": (existing_end + timedelta(days=2)).isoformat(),
+        },
+    )
+    assert back_to_back.status_code == 201
+
+    past_booking = api_client.post(
+        "/api/rentals",
+        headers=customer_headers,
+        json={
+            "car_id": ids["old_car_id"],
+            "issue_date": (date.today() - timedelta(days=1)).isoformat(),
+            "expected_return_date": date.today().isoformat(),
+        },
+    )
+    assert past_booking.status_code == 422
+
+
 def test_issue_and_on_time_return_record_deposit_and_release_car(
     api_client, test_database
 ):
@@ -294,7 +354,20 @@ def test_occupancy_and_financial_reports_include_expected_values(
             total_cost=3000,
             status="active",
         )
-        db.add_all([completed_rental, active_rental])
+        overlapping_history = Rental(
+            client_id=ids["other_customer_id"],
+            car_id=ids["new_car_id"],
+            issue_date=today - timedelta(days=9),
+            expected_return_date=today - timedelta(days=7),
+            actual_return_date=today - timedelta(days=7),
+            deposit_paid=0,
+            deposit_returned=True,
+            base_cost=0,
+            fine_amount=0,
+            total_cost=0,
+            status="completed",
+        )
+        db.add_all([completed_rental, active_rental, overlapping_history])
         db.query(Car).filter(Car.id == ids["old_car_id"]).one().status = "rented"
         db.commit()
 
@@ -302,7 +375,7 @@ def test_occupancy_and_financial_reports_include_expected_values(
         login(api_client, "admin@test.local", "admin-test-password")
     )
     occupancy = api_client.get(
-        "/api/reports/occupancy",
+        f"/api/reports/occupancy?start_date={today - timedelta(days=10)}&end_date={today}",
         headers=admin_headers,
     )
     financial = api_client.get(
@@ -312,19 +385,29 @@ def test_occupancy_and_financial_reports_include_expected_values(
 
     assert occupancy.status_code == 200
     occupancy_data = occupancy.json()
-    assert occupancy_data["summary"] == {
-        "total_cars": 2,
-        "available": 1,
-        "rented": 1,
-        "maintenance": 0,
-    }
+    summary = occupancy_data["summary"]
+    assert summary["total_cars"] == 2
+    assert summary["available"] == 1
+    assert summary["rented"] == 1
+    assert summary["maintenance"] == 0
+    assert summary["period_start"] == (today - timedelta(days=10)).isoformat()
+    assert summary["period_end"] == today.isoformat()
+    assert summary["period_days"] == 11
+    assert summary["occupied_car_days"] == 6
+    assert summary["fleet_capacity_car_days"] == 22
+    assert summary["utilization_percent"] == 27.27
     active_car = next(
         car for car in occupancy_data["cars"]
         if car["car_id"] == ids["old_car_id"]
     )
     assert active_car["active_rental_count"] == 1
-    assert active_car["rented_days"] == 3
+    assert active_car["period_rented_days"] == 3
     assert active_car["expected_free_date"] == (today + timedelta(days=3)).isoformat()
+    historical_car = next(
+        car for car in occupancy_data["cars"]
+        if car["car_id"] == ids["new_car_id"]
+    )
+    assert historical_car["period_rented_days"] == 3
 
     assert financial.status_code == 200
     financial_data = financial.json()
@@ -339,3 +422,24 @@ def test_occupancy_and_financial_reports_include_expected_values(
     assert revenue_car["fine_revenue"] == 250
     assert revenue_car["profit"] == -7250
     assert revenue_car["payback_percent"] == 27.5
+
+    default_period = api_client.get(
+        "/api/reports/occupancy",
+        headers=admin_headers,
+    )
+    assert default_period.status_code == 200
+    assert default_period.json()["summary"]["period_start"] == (
+        today.replace(day=1).isoformat()
+    )
+    assert default_period.json()["summary"]["period_end"] == today.isoformat()
+
+    incomplete_period = api_client.get(
+        f"/api/reports/occupancy?start_date={today}",
+        headers=admin_headers,
+    )
+    reversed_period = api_client.get(
+        f"/api/reports/occupancy?start_date={today}&end_date={today - timedelta(days=1)}",
+        headers=admin_headers,
+    )
+    assert incomplete_period.status_code == 422
+    assert reversed_period.status_code == 422

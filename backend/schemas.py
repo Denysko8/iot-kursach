@@ -115,7 +115,7 @@ class OccupancyItem(BaseModel):
     status: str
     rental_count: int
     active_rental_count: int
-    rented_days: int
+    period_rented_days: int
     expected_free_date: Optional[date] = None
 
 
@@ -124,6 +124,12 @@ class OccupancySummary(BaseModel):
     available: int
     rented: int
     maintenance: int
+    period_start: date
+    period_end: date
+    period_days: int
+    occupied_car_days: int
+    fleet_capacity_car_days: int
+    utilization_percent: float
 
 
 class OccupancyReport(BaseModel):
