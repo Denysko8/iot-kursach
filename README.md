@@ -30,3 +30,16 @@ cars are loaded in development mode only.
 
 The seeded development accounts are `admin@rent.local` / `admin123` and
 `ivan@example.com` or `maria@example.com` / `client123`.
+
+## Backend tests
+
+Install the development dependencies and run the API tests from `backend/`:
+
+```powershell
+cd backend
+..\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+..\venv\Scripts\python.exe -m pytest -q
+```
+
+Tests use a temporary in-memory SQLite database and do not modify the local
+development database.
