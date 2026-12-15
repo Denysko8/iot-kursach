@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
-from sqlalchemy.orm import Session
 from models import Rental, FinancialTransaction
+from repositories import IFinancialTransactionRepository
 
 class IRentalObserver(ABC):
     @abstractmethod
@@ -8,8 +8,8 @@ class IRentalObserver(ABC):
         pass
 
 class FinancialAuditObserver(IRentalObserver):
-    def __init__(self, db: Session):
-        self.db = db
+    def __init__(self, transactions: IFinancialTransactionRepository):
+        self.transactions = transactions
 
     def update(self, rental: Rental, event_type: str, amount: float = 0.0, note: str = ""):
         if amount > 0:
@@ -19,7 +19,7 @@ class FinancialAuditObserver(IRentalObserver):
                 amount=amount,
                 description=note
             )
-            self.db.add(tx)
+            self.transactions.add(tx)
 
 class CarStatusObserver(IRentalObserver):
     def update(self, rental: Rental, event_type: str, amount: float = 0.0, note: str = ""):

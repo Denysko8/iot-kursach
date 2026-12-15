@@ -5,22 +5,24 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal
 from models import Client, Car, Rental, FinancialTransaction
+from repositories import Repositories
 from security import hash_password, is_password_hash
 
 
 def seed_database() -> None:
     Base.metadata.create_all(bind=engine)
     db: Session = SessionLocal()
+    repositories = Repositories(db)
     production_mode = os.getenv("APP_ENV", "development").lower() == "production"
     try:
-        existing_clients = db.query(Client).all()
+        existing_clients = repositories.clients.list_all()
         passwords_migrated = False
         for client in existing_clients:
             if not is_password_hash(client.password):
                 client.password = hash_password(client.password)
                 passwords_migrated = True
 
-        if db.query(Client).count() > 0:
+        if existing_clients:
             if passwords_migrated:
                 db.commit()
             return
@@ -32,7 +34,7 @@ def seed_database() -> None:
                     "Set CAR_RENTAL_ADMIN_PASSWORD to a value of at least 12 characters "
                     "before seeding a production database"
                 )
-            db.add(Client(
+            repositories.clients.add(Client(
                 full_name="Адміністратор Системи",
                 address="Налаштуйте адресу адміністратора",
                 phone="+380000000000",
@@ -67,7 +69,7 @@ def seed_database() -> None:
             password=hash_password("client123"),
             is_admin=False,
         )
-        db.add_all([admin, client_one, client_two])
+        repositories.clients.add_many([admin, client_one, client_two])
         db.flush()
 
         cars = [
@@ -84,7 +86,7 @@ def seed_database() -> None:
             Car(brand="Ford", model="Transit", car_type="Van", release_year=2020,
                 market_value=850000, daily_rate=1400, deposit_amount=10000, status="available"),
         ]
-        db.add_all(cars)
+        repositories.cars.add_many(cars)
         db.flush()
 
         today = date.today()
@@ -140,10 +142,10 @@ def seed_database() -> None:
             total_cost=8820,
             status="pending",
         )
-        db.add_all([completed, fined, active, pending])
+        repositories.rentals.add_many([completed, fined, active, pending])
         db.flush()
 
-        db.add_all([
+        repositories.transactions.add_many([
             FinancialTransaction(rental_id=completed.id, type="deposit_in",
                                  amount=cars[0].deposit_amount, description="Тестова прийнята застава"),
             FinancialTransaction(rental_id=completed.id, type="rental_payment",

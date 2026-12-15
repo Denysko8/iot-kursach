@@ -14,6 +14,7 @@ from schemas import (
     OccupancyItem, OccupancyReport, OccupancySummary, RentalCreate,
     RentalOut, RentalReturn,
 )
+from repositories import Repositories
 from seed import seed_database
 from security import create_access_token, get_token_subject, hash_password, verify_password
 from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
@@ -44,9 +45,13 @@ def startup() -> None:
     seed_database()
 
 
+def get_repositories(db: Session = Depends(get_db)) -> Repositories:
+    return Repositories(db)
+
+
 def get_current_user(
     credentials: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
 ) -> Client:
     if credentials is None:
         raise HTTPException(
@@ -63,7 +68,7 @@ def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    client = db.query(Client).filter(Client.id == client_id).first()
+    client = repositories.clients.get_by_id(client_id)
     if not client:
         raise HTTPException(
             status_code=401,
@@ -86,10 +91,12 @@ def require_customer(current_user: Client = Depends(get_current_user)) -> Client
 
 
 @app.post("/api/auth/register", response_model=AuthResponse, status_code=201)
-def register(payload: ClientRegister, db: Session = Depends(get_db)):
-    if db.query(Client).filter(
-        (Client.email == payload.email) | (Client.phone == payload.phone)
-    ).first():
+def register(
+    payload: ClientRegister,
+    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
+):
+    if repositories.clients.email_or_phone_exists(str(payload.email), payload.phone):
         raise HTTPException(status_code=409, detail="Клієнт з таким email або телефоном вже існує")
 
     client = Client(
@@ -100,7 +107,7 @@ def register(payload: ClientRegister, db: Session = Depends(get_db)):
         password=hash_password(payload.password),
         is_admin=False,
     )
-    db.add(client)
+    repositories.clients.add(client)
     db.commit()
     db.refresh(client)
     return {
@@ -111,8 +118,11 @@ def register(payload: ClientRegister, db: Session = Depends(get_db)):
 
 
 @app.post("/api/auth/login", response_model=AuthResponse)
-def login(payload: ClientLogin, db: Session = Depends(get_db)):
-    client = db.query(Client).filter(Client.email == str(payload.email)).first()
+def login(
+    payload: ClientLogin,
+    repositories: Repositories = Depends(get_repositories),
+):
+    client = repositories.clients.get_by_email(str(payload.email))
     if not client or not verify_password(payload.password, client.password):
         raise HTTPException(status_code=401, detail="Невірний email або пароль")
     return {
@@ -126,19 +136,17 @@ def login(payload: ClientLogin, db: Session = Depends(get_db)):
 def list_cars(
     status: Optional[str] = Query(default=None),
     brand: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
 ):
-    query = db.query(Car)
-    if status:
-        query = query.filter(Car.status == status)
-    if brand:
-        query = query.filter(Car.brand.ilike(f"%{brand}%"))
-    return query.order_by(Car.brand, Car.model).all()
+    return repositories.cars.list_all(status=status, brand=brand)
 
 
 @app.get("/api/cars/{car_id}", response_model=CarOut)
-def get_car(car_id: int, db: Session = Depends(get_db)):
-    car = db.query(Car).filter(Car.id == car_id).first()
+def get_car(
+    car_id: int,
+    repositories: Repositories = Depends(get_repositories),
+):
+    car = repositories.cars.get_by_id(car_id)
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
     return car
@@ -148,10 +156,11 @@ def get_car(car_id: int, db: Session = Depends(get_db)):
 def create_car(
     payload: CarCreate,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
     car = Car(**payload.model_dump())
-    db.add(car)
+    repositories.cars.add(car)
     db.commit()
     db.refresh(car)
     return car
@@ -162,9 +171,10 @@ def update_car(
     car_id: int,
     payload: CarUpdate,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
-    car = db.query(Car).filter(Car.id == car_id).first()
+    car = repositories.cars.get_by_id(car_id)
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
 
@@ -182,14 +192,15 @@ def update_car(
 def delete_car(
     car_id: int,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
-    car = db.query(Car).filter(Car.id == car_id).first()
+    car = repositories.cars.get_by_id(car_id)
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
-    if car.rentals:
+    if repositories.cars.has_rentals(car_id):
         raise HTTPException(status_code=409, detail="Автомобіль має угоди і не може бути видалений")
-    db.delete(car)
+    repositories.cars.delete(car)
     db.commit()
     return None
 
@@ -198,26 +209,22 @@ def delete_car(
 def list_rentals(
     client_id: Optional[int] = Query(default=None),
     status: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     current_user: Client = Depends(get_current_user),
 ):
-    query = db.query(Rental)
     if not current_user.is_admin:
-        query = query.filter(Rental.client_id == current_user.id)
-    elif client_id is not None:
-        query = query.filter(Rental.client_id == client_id)
-    if status:
-        query = query.filter(Rental.status == status)
-    return query.order_by(Rental.id.desc()).all()
+        client_id = current_user.id
+    return repositories.rentals.list_all(client_id=client_id, status=status)
 
 
 @app.post("/api/rentals", response_model=RentalOut, status_code=201)
 def create_rental(
     payload: RentalCreate,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     current_user: Client = Depends(require_customer),
 ):
-    car = db.query(Car).filter(Car.id == payload.car_id).first()
+    car = repositories.cars.get_by_id(payload.car_id)
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
     if payload.issue_date < date.today():
@@ -229,12 +236,11 @@ def create_rental(
     if days < 1:
         raise HTTPException(status_code=422, detail="Термін прокату має бути хоча б одна доба")
 
-    overlapping_rental = db.query(Rental).filter(
-        Rental.car_id == car.id,
-        Rental.status.in_(("pending", "active")),
-        Rental.issue_date < payload.expected_return_date,
-        Rental.expected_return_date > payload.issue_date,
-    ).first()
+    overlapping_rental = repositories.rentals.find_overlap(
+        car_id=car.id,
+        issue_date=payload.issue_date,
+        expected_return_date=payload.expected_return_date,
+    )
     if overlapping_rental:
         raise HTTPException(
             status_code=409,
@@ -258,7 +264,7 @@ def create_rental(
         fine_amount=0,
         status="pending",
     )
-    db.add(rental)
+    repositories.rentals.add(rental)
     db.commit()
     db.refresh(rental)
     return rental
@@ -268,14 +274,15 @@ def create_rental(
 def issue_rental(
     rental_id: int,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
-    rental = db.query(Rental).filter(Rental.id == rental_id).first()
+    rental = repositories.rentals.get_by_id(rental_id)
     if not rental:
         raise HTTPException(status_code=404, detail="Угоду не знайдено")
 
     context = RentalContext(rental)
-    context.attach(FinancialAuditObserver(db))
+    context.attach(FinancialAuditObserver(repositories.transactions))
     context.attach(CarStatusObserver())
     try:
         context.issue_car()
@@ -292,16 +299,17 @@ def return_rental(
     rental_id: int,
     payload: RentalReturn,
     db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
-    rental = db.query(Rental).filter(Rental.id == rental_id).first()
+    rental = repositories.rentals.get_by_id(rental_id)
     if not rental:
         raise HTTPException(status_code=404, detail="Угоду не знайдено")
     if payload.actual_return_date < rental.issue_date:
         raise HTTPException(status_code=422, detail="Фактична дата повернення раніше дати видачі")
 
     context = RentalContext(rental)
-    context.attach(FinancialAuditObserver(db))
+    context.attach(FinancialAuditObserver(repositories.transactions))
     context.attach(CarStatusObserver())
     try:
         context.return_car(payload.actual_return_date, payload.is_damaged, payload.damage_fee)
@@ -314,8 +322,12 @@ def return_rental(
 
 
 @app.post("/api/cost/calculate", response_model=CostCalculation)
-def calculate_cost(car_id: int, days: int = Query(gt=0), db: Session = Depends(get_db)):
-    car = db.query(Car).filter(Car.id == car_id).first()
+def calculate_cost(
+    car_id: int,
+    days: int = Query(gt=0),
+    repositories: Repositories = Depends(get_repositories),
+):
+    car = repositories.cars.get_by_id(car_id)
     if not car:
         raise HTTPException(status_code=404, detail="Автомобіль не знайдено")
     base_cost = VehicleAgeAndTermPricingStrategy().calculate_base_cost(car, days)
@@ -369,7 +381,7 @@ def _rental_days_in_period(
 def occupancy_report(
     start_date: Optional[date] = Query(default=None),
     end_date: Optional[date] = Query(default=None),
-    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
     today = date.today()
@@ -388,7 +400,7 @@ def occupancy_report(
         )
 
     period_days = (end_date - start_date).days + 1
-    cars = db.query(Car).order_by(Car.brand, Car.model).all()
+    cars = repositories.cars.list_all(include_rentals=True)
     items = []
     summary = {
         "total_cars": len(cars),
@@ -449,10 +461,10 @@ def occupancy_report(
 
 @app.get("/api/reports/financial", response_model=FinancialReport)
 def financial_report(
-    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
     _admin: Client = Depends(require_admin),
 ):
-    cars = db.query(Car).order_by(Car.brand, Car.model).all()
+    cars = repositories.cars.list_all(include_rentals=True)
     reports = []
     rental_revenue_total = 0.0
     fine_revenue_total = 0.0
