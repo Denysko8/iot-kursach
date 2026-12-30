@@ -1,5 +1,6 @@
 from abc import ABC, abstractmethod
 from datetime import date
+from domain.enums import CarStatus, RentalStatus
 
 
 class ISpecification(ABC):
@@ -25,7 +26,7 @@ class AndSpecification(ISpecification):
 
 class CarAvailableSpecification(ISpecification):
     def is_satisfied_by(self, car) -> bool:
-        return car is not None and car.status == "available"
+        return car is not None and car.status == CarStatus.AVAILABLE.value
 
 
 class RentalDatesSpecification(ISpecification):
@@ -67,8 +68,8 @@ class RentalCanBeIssuedSpecification(ISpecification):
     def is_satisfied_by(self, rental) -> bool:
         return (
             rental is not None
-            and rental.status == "pending"
-            and rental.car.status == "available"
+            and rental.status == RentalStatus.PENDING.value
+            and rental.car.status == CarStatus.AVAILABLE.value
         )
 
 
@@ -77,7 +78,7 @@ class RentalCanBeReturnedSpecification(ISpecification):
         rental, actual_return_date = candidate
         return (
             rental is not None
-            and rental.status == "active"
+            and rental.status == RentalStatus.ACTIVE.value
             and actual_return_date >= rental.issue_date
         )
 

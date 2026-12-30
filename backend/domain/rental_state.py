@@ -3,6 +3,7 @@ from datetime import date
 from models import Rental
 from domain.cost_decorator import BaseRentalCost, DamagedReturnPenaltyDecorator, LateReturnPenaltyDecorator
 from domain.money import money
+from domain.enums import CarStatus, RentalStatus, TransactionType
 
 class RentalContext:
     def __init__(self, rental: Rental):
@@ -12,10 +13,10 @@ class RentalContext:
 
     def _resolve_state(self, status: str) -> "IRentalState":
         mapping = {
-            "pending": PendingDepositState(),
-            "active": ActiveRentalState(),
-            "completed": CompletedState(),
-            "fined": FinedState(),
+            RentalStatus.PENDING.value: PendingDepositState(),
+            RentalStatus.ACTIVE.value: ActiveRentalState(),
+            RentalStatus.COMPLETED.value: CompletedState(),
+            RentalStatus.FINED.value: FinedState(),
         }
         return mapping.get(status, PendingDepositState())
 
@@ -47,15 +48,15 @@ class IRentalState(ABC):
 class PendingDepositState(IRentalState):
     def issue_car(self, ctx: RentalContext):
         rental = ctx.rental
-        if rental.car.status != "available":
+        if rental.car.status != CarStatus.AVAILABLE.value:
             raise ValueError("Автомобіль зараз недоступний для видачі")
 
         deposit = rental.car.deposit_amount
         rental.deposit_paid = deposit
-        rental.status = "active"
+        rental.status = RentalStatus.ACTIVE.value
         ctx.set_state(ActiveRentalState())
 
-        ctx.notify("deposit_in", deposit, f"Прийнято заставу за авто {rental.car.brand} {rental.car.model}")
+        ctx.notify(TransactionType.DEPOSIT_IN.value, deposit, f"Прийнято заставу за авто {rental.car.brand} {rental.car.model}")
 
     def return_car(self, ctx: RentalContext, actual_return: date, is_damaged: bool, damage_fee: float):
         raise ValueError("Неможливо повернути авто, яке ще не було видане")
@@ -85,18 +86,18 @@ class ActiveRentalState(IRentalState):
         rental.total_cost = final_total
 
         # Оплата базової оренди
-        ctx.notify("rental_payment", rental.base_cost, cost_component.get_description())
+        ctx.notify(TransactionType.RENTAL_PAYMENT.value, rental.base_cost, cost_component.get_description())
 
         # Успішне повернення застави після перевірки авто
         rental.deposit_returned = True
-        ctx.notify("deposit_out", rental.deposit_paid, "Повернення повної застави клієнту")
+        ctx.notify(TransactionType.DEPOSIT_OUT.value, rental.deposit_paid, "Повернення повної застави клієнту")
 
         if fines > 0:
-            rental.status = "fined"
+            rental.status = RentalStatus.FINED.value
             ctx.set_state(FinedState())
-            ctx.notify("fine_payment", fines, "Сплата штрафу при поверненні")
+            ctx.notify(TransactionType.FINE_PAYMENT.value, fines, "Сплата штрафу при поверненні")
         else:
-            rental.status = "completed"
+            rental.status = RentalStatus.COMPLETED.value
             ctx.set_state(CompletedState())
 
 class CompletedState(IRentalState):

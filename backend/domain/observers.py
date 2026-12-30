@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from models import Rental, FinancialTransaction
 from infrastructure.repositories import IFinancialTransactionRepository
 from domain.factories import FinancialTransactionFactory
+from domain.enums import CarStatus, TransactionType
 
 class IRentalObserver(ABC):
     @abstractmethod
@@ -24,7 +25,10 @@ class FinancialAuditObserver(IRentalObserver):
 
 class CarStatusObserver(IRentalObserver):
     def update(self, rental: Rental, event_type: str, amount: float = 0.0, note: str = ""):
-        if event_type == "deposit_in":
-            rental.car.status = "rented"
-        elif event_type in ("deposit_out", "fine_payment"):
-            rental.car.status = "available"
+        if event_type == TransactionType.DEPOSIT_IN.value:
+            rental.car.status = CarStatus.RENTED.value
+        elif event_type in (
+            TransactionType.DEPOSIT_OUT.value,
+            TransactionType.FINE_PAYMENT.value,
+        ):
+            rental.car.status = CarStatus.AVAILABLE.value

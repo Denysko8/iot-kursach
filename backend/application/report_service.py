@@ -9,6 +9,7 @@ from schemas import (
     OccupancySummary,
 )
 from domain.money import money
+from domain.enums import CarStatus, RentalStatus
 
 
 class ReportService:
@@ -27,7 +28,7 @@ class ReportService:
 
         for rental in rentals:
             rental_end = rental.actual_return_date or rental.expected_return_date
-            if rental.status == "active" and rental.actual_return_date is None:
+            if rental.status == RentalStatus.ACTIVE.value and rental.actual_return_date is None:
                 rental_end = max(rental_end, today + timedelta(days=1))
 
             interval_start = max(rental.issue_date, period_start)
@@ -71,9 +72,9 @@ class ReportService:
         items = []
         summary = {
             "total_cars": len(cars),
-            "available": 0,
-            "rented": 0,
-            "maintenance": 0,
+            CarStatus.AVAILABLE.value: 0,
+            CarStatus.RENTED.value: 0,
+            CarStatus.MAINTENANCE.value: 0,
         }
 
         for car in cars:
@@ -84,12 +85,19 @@ class ReportService:
             active_rental_count = sum(
                 1
                 for rental in car.rentals
-                if rental.status in {"pending", "active"}
+                if rental.status in RentalStatus.values()
+                and rental.status in {
+                    RentalStatus.PENDING.value,
+                    RentalStatus.ACTIVE.value,
+                }
             )
             active_returns = [
                 rental.expected_return_date
                 for rental in car.rentals
-                if rental.status in {"pending", "active"}
+                if rental.status in {
+                    RentalStatus.PENDING.value,
+                    RentalStatus.ACTIVE.value,
+                }
             ]
             period_rented_days = self._rental_days_in_period(
                 car.rentals,
@@ -147,7 +155,10 @@ class ReportService:
                 sum(
                     rental.base_cost
                     for rental in car.rentals
-                    if rental.status in {"completed", "fined"}
+                    if rental.status in {
+                        RentalStatus.COMPLETED.value,
+                        RentalStatus.FINED.value,
+                    }
                 ) or money(0)
             )
             fine_revenue = money(
@@ -159,7 +170,10 @@ class ReportService:
                 sum(
                     rental.deposit_paid
                     for rental in car.rentals
-                    if rental.status in {"pending", "active"}
+                    if rental.status in {
+                        RentalStatus.PENDING.value,
+                        RentalStatus.ACTIVE.value,
+                    }
                     and not rental.deposit_returned
                 ) or money(0)
             )

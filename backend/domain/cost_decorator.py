@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from decimal import Decimal
 from domain.money import money
+from domain.enums import PricingRules
 
 class IRentalCostComponent(ABC):
     @abstractmethod
@@ -46,7 +47,9 @@ class LateReturnPenaltyDecorator(CostDecorator):
     def __init__(self, wrapped: IRentalCostComponent, overdue_days: int, daily_rate):
         super().__init__(wrapped)
         self._penalty = money(
-            Decimal(overdue_days) * Decimal(str(daily_rate)) * Decimal("1.5")
+            Decimal(overdue_days)
+            * Decimal(str(daily_rate))
+            * PricingRules.OVERDUE_MULTIPLIER
         )
 
     def get_cost(self) -> Decimal:

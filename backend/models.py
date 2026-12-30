@@ -2,6 +2,7 @@ from datetime import datetime, date
 from sqlalchemy import Column, Integer, String, Numeric, Boolean, Date, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
+from domain.enums import CarStatus, RentalStatus
 
 class Client(Base):
     __tablename__ = "clients"
@@ -27,7 +28,7 @@ class Car(Base):
     market_value = Column(Numeric(12, 2), nullable=False)
     daily_rate = Column(Numeric(12, 2), nullable=False)
     deposit_amount = Column(Numeric(12, 2), nullable=False)
-    status = Column(String, default="available")    # available, rented, maintenance
+    status = Column(String, default=CarStatus.AVAILABLE.value)    # available, rented, maintenance
 
     rentals = relationship("Rental", back_populates="car")
 
@@ -48,7 +49,7 @@ class Rental(Base):
     base_cost = Column(Numeric(12, 2), default=0)
     fine_amount = Column(Numeric(12, 2), default=0)
     total_cost = Column(Numeric(12, 2), default=0)
-    status = Column(String, default="pending")      # pending, active, completed, fined
+    status = Column(String, default=RentalStatus.PENDING.value)      # pending, active, completed, fined
 
     client = relationship("Client", back_populates="rentals")
     car = relationship("Car", back_populates="rentals")

@@ -2,6 +2,7 @@ from infrastructure.repositories import Repositories
 
 from application.exceptions import ConflictError, NotFoundError, ValidationError
 from models import Car
+from domain.enums import CarStatus
 
 
 class CarService:
@@ -28,11 +29,7 @@ class CarService:
     def update_car(self, car_id: int, payload) -> Car:
         car = self.get_car(car_id)
         changes = payload.model_dump(exclude_unset=True)
-        if "status" in changes and changes["status"] not in {
-            "available",
-            "rented",
-            "maintenance",
-        }:
+        if "status" in changes and changes["status"] not in CarStatus.values():
             raise ValidationError("Неприпустимий статус автомобіля")
 
         for field, value in changes.items():

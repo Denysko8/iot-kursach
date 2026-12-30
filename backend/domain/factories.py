@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from domain.money import money
+from domain.enums import RentalStatus, TransactionType
 from models import FinancialTransaction, Rental
 
 
@@ -25,7 +26,7 @@ class RentalFactory:
             base_cost=base_cost,
             total_cost=base_cost,
             fine_amount=money(0),
-            status="pending",
+            status=RentalStatus.PENDING.value,
         )
 
 
