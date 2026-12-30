@@ -92,6 +92,7 @@ export default function CatalogPage({ setPage }) {
             <option value="Sedan">Sedan</option>
             <option value="SUV">SUV</option>
             <option value="Hatchback">Hatchback</option>
+            <option value="Van">Van</option>
           </select>
         </label>
         <label className="checkbox-label">

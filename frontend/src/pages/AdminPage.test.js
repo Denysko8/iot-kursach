@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { api } from "../api/client";
 import AdminPage from "./AdminPage";
 
@@ -6,6 +6,7 @@ jest.mock("../api/client", () => ({
   api: {
     getCars: jest.fn(),
     getRentals: jest.fn(),
+    updateCar: jest.fn(),
     issueRental: jest.fn(),
     returnRental: jest.fn(),
   },
@@ -37,13 +38,15 @@ const activeRental = {
 beforeEach(() => {
   api.getCars.mockReset();
   api.getRentals.mockReset();
+  api.updateCar.mockReset();
   api.issueRental.mockReset();
   api.returnRental.mockReset();
   api.getCars.mockResolvedValue([]);
+  api.getRentals.mockResolvedValue([]);
+  api.updateCar.mockResolvedValue({});
   api.issueRental.mockResolvedValue({});
   api.returnRental.mockResolvedValue({});
 });
-
 test("issues a pending rental, then submits the vehicle return form", async () => {
   api.getRentals
     .mockResolvedValueOnce([pendingRental])
@@ -82,4 +85,61 @@ test("issues a pending rental, then submits the vehicle return form", async () =
     });
   });
   expect(await screen.findByText("Автомобіль прийнято")).toBeInTheDocument();
+});
+
+test("edits all car fields through the existing update endpoint", async () => {
+  const car = {
+    id: 8,
+    brand: "Toyota",
+    model: "Camry",
+    car_type: "Sedan",
+    release_year: 2020,
+    market_value: 25000,
+    daily_rate: 100,
+    deposit_amount: 500,
+    status: "available",
+  };
+  api.getCars.mockResolvedValue([car]);
+  render(<AdminPage />);
+
+  fireEvent.click(await screen.findByRole("button", { name: "Редагувати" }));
+  const editForm = screen.getByRole("button", { name: "Зберегти зміни" }).closest("form");
+  fireEvent.change(within(editForm).getByLabelText("Марка"), {
+    target: { value: "Honda" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Модель"), {
+    target: { value: "Accord" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Тип кузова"), {
+    target: { value: "Van" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Рік випуску"), {
+    target: { value: "2024" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Власна вартість"), {
+    target: { value: "30000" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Ціна за добу"), {
+    target: { value: "150" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Сума застави"), {
+    target: { value: "750" },
+  });
+  fireEvent.change(within(editForm).getByLabelText("Статус"), {
+    target: { value: "maintenance" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Зберегти зміни" }));
+
+  await waitFor(() => {
+    expect(api.updateCar).toHaveBeenCalledWith(8, {
+      brand: "Honda",
+      model: "Accord",
+      car_type: "Van",
+      release_year: 2024,
+      market_value: 30000,
+      daily_rate: 150,
+      deposit_amount: 750,
+      status: "maintenance",
+    });
+  });
 });

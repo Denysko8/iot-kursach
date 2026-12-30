@@ -15,10 +15,11 @@ export default function AdminPage() {
   const [tab, setTab] = useState("cars");
   const [cars, setCars] = useState([]);
   const [rentals, setRentals] = useState([]);
+  const [clients, setClients] = useState([]);
   const [carForm, setCarForm] = useState(emptyCar);
-  const [editingId, setEditingId] = useState(null);
-  const [editingStatus, setEditingStatus] = useState("available");
-  const [editingPrice, setEditingPrice] = useState("");
+  const [editingCar, setEditingCar] = useState(null);
+  const [selectedClient, setSelectedClient] = useState(null);
+  const [clientRentals, setClientRentals] = useState([]);
   const [returnRental, setReturnRental] = useState(null);
   const [returnForm, setReturnForm] = useState({
     actual_return_date: new Date().toISOString().slice(0, 10),
@@ -58,16 +59,24 @@ export default function AdminPage() {
   };
 
   const startEdit = (car) => {
-    setEditingId(car.id);
-    setEditingStatus(car.status);
-    setEditingPrice(car.daily_rate);
+    setEditingCar({ ...car });
   };
 
-  const saveEdit = async (id) => {
+  const saveEdit = async (event) => {
+    event.preventDefault();
     setError("");
     try {
-      await api.updateCar(id, { daily_rate: Number(editingPrice), status: editingStatus });
-      setEditingId(null);
+      await api.updateCar(editingCar.id, {
+        brand: editingCar.brand,
+        model: editingCar.model,
+        car_type: editingCar.car_type,
+        release_year: Number(editingCar.release_year),
+        market_value: Number(editingCar.market_value),
+        daily_rate: Number(editingCar.daily_rate),
+        deposit_amount: Number(editingCar.deposit_amount),
+        status: editingCar.status,
+      });
+      setEditingCar(null);
       setMessage("Автомобіль оновлено");
       loadCars();
     } catch (err) {
@@ -150,14 +159,11 @@ export default function AdminPage() {
                 {cars.map((car) => (
                   <tr key={car.id}>
                     <td>{car.id}</td><td>{car.brand} {car.model}</td><td>{car.car_type}</td><td>{car.release_year}</td>
-                    <td>{editingId === car.id ? <input type="number" min="1" value={editingPrice} onChange={(e) => setEditingPrice(e.target.value)} /> : `${car.daily_rate.toLocaleString("uk-UA")} грн`}</td>
-                    <td>{editingId === car.id ? <select value={editingStatus} onChange={(e) => setEditingStatus(e.target.value)}><option value="available">available</option><option value="rented">rented</option><option value="maintenance">maintenance</option></select> : car.status}</td>
+                    <td>{car.daily_rate.toLocaleString("uk-UA")} грн</td>
+                    <td>{car.status}</td>
                     <td>
-                      {editingId === car.id ? (
-                        <><button className="button small primary" onClick={() => saveEdit(car.id)}>Зберегти</button><button className="button small ghost" onClick={() => setEditingId(null)}>Скасувати</button></>
-                      ) : (
-                        <><button className="button small secondary" onClick={() => startEdit(car)}>Редагувати</button><button className="button small danger" onClick={() => removeCar(car.id)}>Видалити</button></>
-                      )}
+                      <button className="button small secondary" onClick={() => startEdit(car)}>Редагувати</button>
+                      <button className="button small danger" onClick={() => removeCar(car.id)}>Видалити</button>
                     </td>
                   </tr>
                 ))}

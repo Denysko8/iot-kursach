@@ -31,6 +31,14 @@ const rentedCar = {
   status: "rented",
 };
 
+const vanCar = {
+  ...availableCar,
+  id: 13,
+  brand: "Ford",
+  model: "Transit",
+  car_type: "Van",
+};
+
 beforeEach(() => {
   api.getCars.mockReset();
   api.calculateCost.mockReset();
@@ -38,7 +46,7 @@ beforeEach(() => {
 });
 
 test("filters the catalog by availability and body type", async () => {
-  api.getCars.mockResolvedValue([availableCar, rentedCar]);
+  api.getCars.mockResolvedValue([availableCar, rentedCar, vanCar]);
   render(<CatalogPage setPage={jest.fn()} />);
 
   expect(await screen.findByText("Honda Civic")).toBeInTheDocument();
@@ -46,6 +54,12 @@ test("filters the catalog by availability and body type", async () => {
 
   fireEvent.click(screen.getByLabelText("Показувати лише доступні"));
   expect(screen.getByText("BMW X5")).toBeInTheDocument();
+
+  fireEvent.change(screen.getByLabelText("Тип кузова"), {
+    target: { value: "Van" },
+  });
+  expect(screen.getByText("Ford Transit")).toBeInTheDocument();
+  expect(screen.queryByText("Honda Civic")).not.toBeInTheDocument();
 
   fireEvent.change(screen.getByLabelText("Тип кузова"), {
     target: { value: "SUV" },
