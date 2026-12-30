@@ -2,6 +2,7 @@ from datetime import date
 from typing import Optional, Protocol
 
 from sqlalchemy.orm import Session, joinedload, selectinload
+from sqlalchemy import update
 
 from models import Car, Client, FinancialTransaction, Rental
 from domain.enums import CarStatus, RentalStatus
@@ -185,10 +186,20 @@ class RentalRepository:
         self.db.add(rental)
 
     def create_if_available(self, rental: Rental) -> bool:
+        if self.db.get_bind().dialect.name == "sqlite":
+            lock_result = self.db.execute(
+                update(Car)
+                .where(Car.id == rental.car_id)
+                .values(status=Car.status)
+            )
+            if lock_result.rowcount == 0:
+                return False
+
         car = (
             self.db.query(Car)
             .filter(Car.id == rental.car_id)
             .with_for_update()
+            .populate_existing()
             .first()
         )
         if car is None or car.status != CarStatus.AVAILABLE.value:
