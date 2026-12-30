@@ -213,11 +213,6 @@ package "Repository — repositories.py" {
     +add_many(rentals: List[Rental])
   }
 
-  interface IFinancialTransactionRepository {
-    +add(transaction: FinancialTransaction)
-    +add_many(transactions: List[FinancialTransaction])
-  }
-
   class ClientRepository {
     -db: Session
     +__init__(db: Session)
@@ -257,10 +252,18 @@ package "Repository — repositories.py" {
 }
 
 package "Application layer — application/" {
+  class AuthService {
+    -db: Session
+    -repositories: Repositories
+    +register(payload: ClientRegister): AuthResponse
+    +login(payload: ClientLogin): AuthResponse
+  }
+
   class RentalService {
     -db: Session
     -repositories: Repositories
-    +__init__(db: Session, repositories: Repositories)
+    -pricing_strategy: IPricingStrategy
+    +__init__(db: Session, repositories: Repositories, pricing_strategy: IPricingStrategy)
     +list_rentals(current_user: Client, client_id: Optional[int], status: Optional[str]): List[Rental]
     +create_rental(payload: RentalCreate, current_user: Client): Rental
     +issue_rental(rental_id: int, current_user: Client): Rental
@@ -298,10 +301,12 @@ package "Application layer — application/" {
   ApplicationError <|-- ValidationError
   ApplicationError <|-- ForbiddenError
   RentalService --> Repositories
+  AuthService --> Repositories
   ReportService --> Repositories
   CarService --> Repositories
   RentalService --> RentalContext
   RentalService --> VehicleAgeAndTermPricingStrategy
+  RentalService --> IPricingStrategy : depends on abstraction
   ReportService --> Car
   ReportService --> Rental
   CarService --> Car
@@ -315,6 +320,7 @@ package "API layer — api/" {
   class dependencies
 
   auth_router --> Repositories
+  auth_router --> AuthService
   cars_router --> CarService
   rentals_router --> RentalService
   reports_router --> ReportService
@@ -380,7 +386,14 @@ package "Specification — specifications.py" {
   ISpecification <|.. UserCanManageRentalSpecification
 }
 
-package "Unit of Work — unit_of_work.py" {
+package "Domain ports — ports.py" {
+  interface IFinancialTransactionRepository {
+    +add(transaction: FinancialTransaction)
+    +add_many(transactions: List[FinancialTransaction])
+  }
+}
+
+package "Unit of Work — application/unit_of_work.py" {
   class RentalUnitOfWork {
     -db: Session
     +repositories: Repositories
