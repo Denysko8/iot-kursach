@@ -322,6 +322,27 @@ package "API layer — api/" {
   dependencies --> Repositories
 }
 
+package "Domain enums — enums.py" {
+  enum CarStatus {
+    AVAILABLE
+    RENTED
+    MAINTENANCE
+  }
+  enum RentalStatus {
+    PENDING
+    ACTIVE
+    COMPLETED
+    FINED
+  }
+  enum TransactionType {
+    DEPOSIT_IN
+    DEPOSIT_OUT
+    RENTAL_PAYMENT
+    FINE_PAYMENT
+  }
+  class PricingRules
+}
+
 package "Factory — factories.py" {
   class RentalFactory {
     +create(client_id: int, car_id: int, issue_date: date, expected_return_date: date, base_cost: Decimal): Rental
