@@ -60,6 +60,7 @@ export const api = {
     request(`/cars/${id}`, { method: "PUT", body: JSON.stringify(payload) }),
   deleteCar: (id) => request(`/cars/${id}`, { method: "DELETE" }),
   getRentals: (params = "") => request(`/rentals${params}`),
+  getClients: () => request("/clients"),
   createRental: (payload) =>
     request("/rentals", { method: "POST", body: JSON.stringify(payload) }),
   issueRental: (id) =>

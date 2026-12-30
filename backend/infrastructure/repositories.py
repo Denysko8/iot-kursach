@@ -18,6 +18,8 @@ class IClientRepository(Protocol):
 
     def list_all(self) -> list[Client]: ...
 
+    def list_customers(self) -> list[Client]: ...
+
     def add(self, client: Client) -> None: ...
 
     def add_many(self, clients: list[Client]) -> None: ...
@@ -82,6 +84,14 @@ class ClientRepository:
 
     def list_all(self) -> list[Client]:
         return self.db.query(Client).order_by(Client.id).all()
+
+    def list_customers(self) -> list[Client]:
+        return (
+            self.db.query(Client)
+            .filter(Client.is_admin.is_(False))
+            .order_by(Client.full_name, Client.id)
+            .all()
+        )
 
     def add(self, client: Client) -> None:
         self.db.add(client)

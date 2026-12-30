@@ -155,6 +155,32 @@ def test_customer_cannot_access_admin_routes_or_other_customers_rentals(
     )
 
 
+def test_admin_client_list_is_protected_and_excludes_admin_accounts(api_client):
+    admin_headers = auth_headers(
+        login(api_client, "admin@test.local", "admin-test-password")
+    )
+    customer_headers = auth_headers(
+        login(api_client, "customer@test.local", "customer-test-password")
+    )
+
+    assert api_client.get("/api/clients").status_code == 401
+    assert api_client.get(
+        "/api/clients",
+        headers=customer_headers,
+    ).status_code == 403
+
+    response = api_client.get("/api/clients", headers=admin_headers)
+    assert response.status_code == 200
+    clients = response.json()
+    assert len(clients) == 2
+    assert all(client["email"] != "admin@test.local" for client in clients)
+    assert all(
+        set(client) == {"id", "full_name", "address", "phone", "email"}
+        for client in clients
+    )
+    assert all("password" not in client for client in clients)
+
+
 def test_rejects_overlapping_bookings_but_allows_back_to_back_dates(
     api_client, test_database
 ):

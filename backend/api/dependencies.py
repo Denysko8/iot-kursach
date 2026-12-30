@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from application.car_service import CarService
 from application.auth_service import AuthService
+from application.client_service import ClientService
 from application.rental_service import RentalService
 from application.report_service import ReportService
 from database import get_db
@@ -55,6 +56,12 @@ def get_car_service(
     repositories: Repositories = Depends(get_repositories),
 ) -> CarService:
     return CarService(db, repositories)
+
+
+def get_client_service(
+    repositories: Repositories = Depends(get_repositories),
+) -> ClientService:
+    return ClientService(repositories)
 
 
 def get_current_user(

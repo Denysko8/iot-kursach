@@ -17,7 +17,9 @@ rectangle "Інформаційна система прокату автомоб
   usecase "Оформлення заявки на прокат" as UC5
   usecase "Перегляд історії власних угод" as UC6
   
-  usecase "Управління автопарком (CRUD)" as UC7
+  usecase "Повне управління автопарком\n(створення, редагування, видалення)" as UC7
+  usecase "Перегляд списку клієнтів" as UC14
+  usecase "Перегляд угод клієнта" as UC15
   usecase "Видача авто та фіксація застави" as UC8
   usecase "Прийом авто та перевірка стану" as UC9
   usecase "Нарахування штрафу за\nненалежний вигляд" as UC10
@@ -37,6 +39,8 @@ UC5 ..> UC2 : <<include>>
 
 Admin --> UC4
 Admin --> UC7
+Admin --> UC14
+Admin --> UC15
 Admin --> UC8
 Admin --> UC9
 Admin --> UC12

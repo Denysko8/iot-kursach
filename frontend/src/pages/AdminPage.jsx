@@ -31,6 +31,7 @@ export default function AdminPage() {
 
   const loadCars = () => api.getCars().then(setCars).catch((err) => setError(err.message));
   const loadRentals = () => api.getRentals().then(setRentals).catch((err) => setError(err.message));
+  const loadClients = () => api.getClients().then(setClients).catch((err) => setError(err.message));
 
   useEffect(() => {
     loadCars();
@@ -79,6 +80,18 @@ export default function AdminPage() {
       setEditingCar(null);
       setMessage("Автомобіль оновлено");
       loadCars();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const selectClient = async (client) => {
+    setError("");
+    setSelectedClient(client);
+    setClientRentals([]);
+    try {
+      const data = await api.getRentals(`?client_id=${client.id}`);
+      setClientRentals(data);
     } catch (err) {
       setError(err.message);
     }
@@ -134,6 +147,7 @@ export default function AdminPage() {
       <div className="tabs card-tabs">
         <button className={tab === "cars" ? "active" : ""} onClick={() => setTab("cars")}>Управління автопарком</button>
         <button className={tab === "rentals" ? "active" : ""} onClick={() => setTab("rentals")}>Управління угодами</button>
+        <button className={tab === "clients" ? "active" : ""} onClick={() => { setTab("clients"); loadClients(); }}>Клієнти</button>
       </div>
 
       {tab === "cars" && (
@@ -195,6 +209,86 @@ export default function AdminPage() {
               {!rentals.length && <tr><td colSpan="7" className="empty">Угод ще немає</td></tr>}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {tab === "clients" && (
+        <section>
+          {selectedClient ? (
+            <>
+              <div className="page-heading">
+                <div>
+                  <h2>{selectedClient.full_name}</h2>
+                  <p>{selectedClient.address} · {selectedClient.phone} · {selectedClient.email}</p>
+                </div>
+                <button className="button ghost" onClick={() => setSelectedClient(null)}>
+                  До списку клієнтів
+                </button>
+              </div>
+              <div className="table-wrap card">
+                <table>
+                  <thead><tr><th>ID</th><th>Автомобіль</th><th>Дати</th><th>Статус</th><th>Базова вартість</th><th>Штраф</th><th>Застава</th></tr></thead>
+                  <tbody>
+                    {clientRentals.map((rental) => (
+                      <tr key={rental.id}>
+                        <td>{rental.id}</td>
+                        <td>{rental.car ? `${rental.car.brand} ${rental.car.model}` : `Авто №${rental.car_id}`}</td>
+                        <td>{rental.issue_date} — {rental.expected_return_date}</td>
+                        <td>{rental.status}</td>
+                        <td>{rental.base_cost.toLocaleString("uk-UA")} грн</td>
+                        <td>{rental.fine_amount.toLocaleString("uk-UA")} грн</td>
+                        <td>{rental.deposit_paid.toLocaleString("uk-UA")} грн</td>
+                      </tr>
+                    ))}
+                    {!clientRentals.length && <tr><td colSpan="7" className="empty">У клієнта ще немає угод</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <div className="table-wrap card">
+              <table>
+                <thead><tr><th>ПІБ</th><th>Адреса</th><th>Телефон</th><th>Email</th><th>Дії</th></tr></thead>
+                <tbody>
+                  {clients.map((client) => (
+                    <tr key={client.id}>
+                      <td>{client.full_name}</td>
+                      <td>{client.address}</td>
+                      <td>{client.phone}</td>
+                      <td>{client.email}</td>
+                      <td><button className="button small secondary" onClick={() => selectClient(client)}>Переглянути угоди</button></td>
+                    </tr>
+                  ))}
+                  {!clients.length && <tr><td colSpan="5" className="empty">Клієнтів не знайдено</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+      )}
+
+      {editingCar && (
+        <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && setEditingCar(null)}>
+          <form className="modal card" onSubmit={saveEdit}>
+            <div className="modal-header">
+              <h2>Редагування автомобіля</h2>
+              <button type="button" className="icon-button" onClick={() => setEditingCar(null)} aria-label="Закрити">×</button>
+            </div>
+            <div className="form-grid">
+              <label>Марка<input required value={editingCar.brand} onChange={(e) => setEditingCar({ ...editingCar, brand: e.target.value })} /></label>
+              <label>Модель<input required value={editingCar.model} onChange={(e) => setEditingCar({ ...editingCar, model: e.target.value })} /></label>
+              <label>Тип кузова<select value={editingCar.car_type} onChange={(e) => setEditingCar({ ...editingCar, car_type: e.target.value })}><option>Sedan</option><option>SUV</option><option>Hatchback</option><option>Van</option></select></label>
+              <label>Рік випуску<input type="number" required min="1900" max="2100" value={editingCar.release_year} onChange={(e) => setEditingCar({ ...editingCar, release_year: e.target.value })} /></label>
+              <label>Власна вартість<input type="number" required min="1" value={editingCar.market_value} onChange={(e) => setEditingCar({ ...editingCar, market_value: e.target.value })} /></label>
+              <label>Ціна за добу<input type="number" required min="1" value={editingCar.daily_rate} onChange={(e) => setEditingCar({ ...editingCar, daily_rate: e.target.value })} /></label>
+              <label>Сума застави<input type="number" required min="1" value={editingCar.deposit_amount} onChange={(e) => setEditingCar({ ...editingCar, deposit_amount: e.target.value })} /></label>
+              <label>Статус<select value={editingCar.status} onChange={(e) => setEditingCar({ ...editingCar, status: e.target.value })}><option value="available">available</option><option value="rented">rented</option><option value="maintenance">maintenance</option></select></label>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="button ghost" onClick={() => setEditingCar(null)}>Скасувати</button>
+              <button className="button primary">Зберегти зміни</button>
+            </div>
+          </form>
         </div>
       )}
 

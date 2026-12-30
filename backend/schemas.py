@@ -34,6 +34,14 @@ class ClientOut(ORMModel):
     is_admin: bool
 
 
+class ClientSummary(ORMModel):
+    id: int
+    full_name: str
+    address: str
+    phone: str
+    email: str
+
+
 class AuthResponse(BaseModel):
     message: str
     client: ClientOut

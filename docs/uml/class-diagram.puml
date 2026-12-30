@@ -14,6 +14,14 @@ package "SQLAlchemy models" {
     +rentals: List[Rental]
   }
 
+  class ClientSummary {
+    +id: int
+    +full_name: str
+    +address: str
+    +phone: str
+    +email: str
+  }
+
   class Car {
     +id: int
     +brand: str
@@ -190,6 +198,7 @@ package "Repository — repositories.py" {
     +get_by_email(email: str): Optional[Client]
     +email_or_phone_exists(email: str, phone: str): bool
     +list_all(): List[Client]
+    +list_customers(): List[Client]
     +add(client: Client)
     +add_many(clients: List[Client])
   }
@@ -216,6 +225,7 @@ package "Repository — repositories.py" {
   class ClientRepository {
     -db: Session
     +__init__(db: Session)
+    +list_customers(): List[Client]
   }
 
   class CarRepository {
@@ -290,6 +300,12 @@ package "Application layer — application/" {
     +delete_car(car_id: int)
   }
 
+  class ClientService {
+    -repositories: Repositories
+    +__init__(repositories: Repositories)
+    +list_customers(): List[ClientSummary]
+  }
+
   abstract class ApplicationError
   class NotFoundError
   class ConflictError
@@ -304,6 +320,7 @@ package "Application layer — application/" {
   AuthService --> Repositories
   ReportService --> Repositories
   CarService --> Repositories
+  ClientService --> Repositories
   RentalService --> RentalContext
   RentalService --> VehicleAgeAndTermPricingStrategy
   RentalService --> IPricingStrategy : depends on abstraction
@@ -317,6 +334,7 @@ package "API layer — api/" {
   class cars_router
   class rentals_router
   class reports_router
+  class clients_router
   class dependencies
 
   auth_router --> Repositories
@@ -324,6 +342,7 @@ package "API layer — api/" {
   cars_router --> CarService
   rentals_router --> RentalService
   reports_router --> ReportService
+  clients_router --> ClientService
   dependencies --> CarService
   dependencies --> RentalService
   dependencies --> ReportService

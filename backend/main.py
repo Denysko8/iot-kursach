@@ -3,6 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from api.routers.auth_router import router as auth_router
 from api.routers.cars_router import router as cars_router
+from api.routers.clients_router import router as clients_router
 from api.routers.rentals_router import router as rentals_router
 from api.routers.reports_router import router as reports_router
 from database import Base, engine
@@ -32,5 +33,6 @@ def startup() -> None:
 
 app.include_router(auth_router)
 app.include_router(cars_router)
+app.include_router(clients_router)
 app.include_router(rentals_router)
 app.include_router(reports_router)
