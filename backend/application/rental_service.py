@@ -7,10 +7,10 @@ from application.exceptions import (
     ValidationError,
 )
 from domain.observers import CarStatusObserver, FinancialAuditObserver
-from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
+from domain.pricing_strategy import IPricingStrategy
 from domain.rental_state import RentalContext
 from domain.factories import RentalFactory
-from domain.unit_of_work import RentalUnitOfWork
+from application.unit_of_work import RentalUnitOfWork
 from domain.specifications import (
     CarAvailableSpecification,
     RentalDatesSpecification,
@@ -23,9 +23,15 @@ from infrastructure.repositories import Repositories
 
 
 class RentalService:
-    def __init__(self, db, repositories: Repositories):
+    def __init__(
+        self,
+        db,
+        repositories: Repositories,
+        pricing_strategy: IPricingStrategy,
+    ):
         self.db = db
         self.repositories = repositories
+        self.pricing_strategy = pricing_strategy
         self.unit_of_work = RentalUnitOfWork(db, repositories)
 
     def list_rentals(self, current_user, client_id=None, status=None):
@@ -54,10 +60,7 @@ class RentalService:
         if not CarAvailableSpecification().is_satisfied_by(car):
             raise ConflictError("Автомобіль зараз недоступний")
 
-        base_cost = VehicleAgeAndTermPricingStrategy().calculate_base_cost(
-            car,
-            days,
-        )
+        base_cost = self.pricing_strategy.calculate_base_cost(car, days)
         rental = RentalFactory.create(
             client_id=current_user.id,
             car_id=payload.car_id,
@@ -135,10 +138,7 @@ class RentalService:
         car = self.repositories.cars.get_by_id(car_id)
         if not car:
             raise NotFoundError("Автомобіль не знайдено")
-        base_cost = VehicleAgeAndTermPricingStrategy().calculate_base_cost(
-            car,
-            days,
-        )
+        base_cost = self.pricing_strategy.calculate_base_cost(car, days)
         return {
             "car_id": car.id,
             "days": days,

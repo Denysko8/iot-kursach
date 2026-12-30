@@ -9,7 +9,7 @@ from domain.specifications import (
     RentalDatesOverlapSpecification,
     RentalDatesSpecification,
 )
-from domain.unit_of_work import RentalUnitOfWork
+from application.unit_of_work import RentalUnitOfWork
 
 
 class MockSession:

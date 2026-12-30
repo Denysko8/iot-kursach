@@ -16,3 +16,7 @@ class ValidationError(ApplicationError):
 
 class ForbiddenError(ApplicationError):
     pass
+
+
+class UnauthorizedError(ApplicationError):
+    pass

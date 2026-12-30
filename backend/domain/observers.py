@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from models import Rental, FinancialTransaction
-from infrastructure.repositories import IFinancialTransactionRepository
+from domain.ports import IFinancialTransactionRepository
 from domain.factories import FinancialTransactionFactory
 from domain.enums import CarStatus, TransactionType
 

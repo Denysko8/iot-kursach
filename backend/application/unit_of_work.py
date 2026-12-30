@@ -1,10 +1,7 @@
-from infrastructure.repositories import Repositories
-
-
 class RentalUnitOfWork:
-    def __init__(self, db, repositories=None):
+    def __init__(self, db, repositories):
         self.db = db
-        self.repositories = repositories or Repositories(db)
+        self.repositories = repositories
 
     def commit(self):
         self.db.commit()

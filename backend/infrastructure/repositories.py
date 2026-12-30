@@ -6,6 +6,7 @@ from sqlalchemy import update
 
 from models import Car, Client, FinancialTransaction, Rental
 from domain.enums import CarStatus, RentalStatus
+from domain.ports import IFinancialTransactionRepository
 
 
 class IClientRepository(Protocol):
@@ -62,12 +63,6 @@ class IRentalRepository(Protocol):
     def create_if_available(self, rental: Rental) -> bool: ...
 
     def add_many(self, rentals: list[Rental]) -> None: ...
-
-
-class IFinancialTransactionRepository(Protocol):
-    def add(self, transaction: FinancialTransaction) -> None: ...
-
-    def add_many(self, transactions: list[FinancialTransaction]) -> None: ...
 
 
 class ClientRepository:

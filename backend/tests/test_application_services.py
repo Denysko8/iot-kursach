@@ -14,6 +14,7 @@ from application.report_service import ReportService
 from database import Base
 from domain.enums import RentalStatus, TransactionType
 from domain.factories import RentalFactory
+from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
 from infrastructure.repositories import Repositories, RentalRepository
 from models import Car, Client, FinancialTransaction, Rental
 from schemas import RentalCreate, RentalReturn
@@ -25,7 +26,11 @@ def test_rental_service_creates_booking_and_rejects_overlapping_request(
     ids = test_database["ids"]
     with test_database["session_factory"]() as db:
         customer = db.get(Client, ids["customer_id"])
-        service = RentalService(db, Repositories(db))
+        service = RentalService(
+            db,
+            Repositories(db),
+            VehicleAgeAndTermPricingStrategy(),
+        )
         payload = RentalCreate(
             car_id=ids["new_car_id"],
             issue_date=date.today() + timedelta(days=2),
@@ -48,6 +53,42 @@ def test_rental_service_creates_booking_and_rejects_overlapping_request(
         ).count() == 1
 
 
+def test_rental_service_uses_injected_pricing_strategy(test_database):
+    ids = test_database["ids"]
+
+    class FixedPricingStrategy:
+        def __init__(self):
+            self.calls = []
+
+        def calculate_base_cost(self, car, days):
+            self.calls.append((car.id, days))
+            return Decimal("123.45")
+
+    with test_database["session_factory"]() as db:
+        customer = db.get(Client, ids["customer_id"])
+        strategy = FixedPricingStrategy()
+        service = RentalService(
+            db,
+            Repositories(db),
+            strategy,
+        )
+        payload = RentalCreate(
+            car_id=ids["new_car_id"],
+            issue_date=date.today() + timedelta(days=2),
+            expected_return_date=date.today() + timedelta(days=5),
+        )
+
+        rental = service.create_rental(payload, customer)
+        cost = service.calculate_cost(ids["new_car_id"], 3)
+
+        assert rental.base_cost == Decimal("123.45")
+        assert cost["base_cost"] == Decimal("123.45")
+        assert strategy.calls == [
+            (ids["new_car_id"], 3),
+            (ids["new_car_id"], 3),
+        ]
+
+
 def test_rental_service_issue_return_and_rejects_repeated_operations(
     test_database,
 ):
@@ -65,7 +106,11 @@ def test_rental_service_issue_return_and_rejects_repeated_operations(
         )
         db.add(rental)
         db.commit()
-        service = RentalService(db, Repositories(db))
+        service = RentalService(
+            db,
+            Repositories(db),
+            VehicleAgeAndTermPricingStrategy(),
+        )
 
         issued = service.issue_rental(rental.id, admin)
         assert issued.status == RentalStatus.ACTIVE.value
@@ -209,7 +254,11 @@ def test_concurrent_overlapping_bookings_create_only_one_rental(
 
     def request_booking():
         with session_factory() as db:
-            service = RentalService(db, Repositories(db))
+            service = RentalService(
+                db,
+                Repositories(db),
+                VehicleAgeAndTermPricingStrategy(),
+            )
             customer = SimpleNamespace(id=customer_id, is_admin=False)
             payload = RentalCreate(
                 car_id=car_id,

@@ -5,10 +5,15 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
 from application.car_service import CarService
+from application.auth_service import AuthService
 from application.rental_service import RentalService
 from application.report_service import ReportService
 from database import get_db
 from infrastructure.repositories import Repositories
+from domain.pricing_strategy import (
+    IPricingStrategy,
+    VehicleAgeAndTermPricingStrategy,
+)
 from models import Client
 from security import get_token_subject
 
@@ -20,11 +25,23 @@ def get_repositories(db: Session = Depends(get_db)) -> Repositories:
     return Repositories(db)
 
 
+def get_pricing_strategy() -> IPricingStrategy:
+    return VehicleAgeAndTermPricingStrategy()
+
+
 def get_rental_service(
     db: Session = Depends(get_db),
     repositories: Repositories = Depends(get_repositories),
+    pricing_strategy: IPricingStrategy = Depends(get_pricing_strategy),
 ) -> RentalService:
-    return RentalService(db, repositories)
+    return RentalService(db, repositories, pricing_strategy)
+
+
+def get_auth_service(
+    db: Session = Depends(get_db),
+    repositories: Repositories = Depends(get_repositories),
+) -> AuthService:
+    return AuthService(db, repositories)
 
 
 def get_report_service(
@@ -92,6 +109,7 @@ def raise_application_error(exc) -> HTTPException:
         ConflictError,
         ForbiddenError,
         NotFoundError,
+        UnauthorizedError,
         ValidationError,
     )
 
@@ -101,6 +119,8 @@ def raise_application_error(exc) -> HTTPException:
         status_code = 409
     elif isinstance(exc, ForbiddenError):
         status_code = 403
+    elif isinstance(exc, UnauthorizedError):
+        status_code = 401
     elif isinstance(exc, ValidationError):
         status_code = 422
     else:
