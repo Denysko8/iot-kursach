@@ -4,6 +4,15 @@ from application.exceptions import ConflictError, NotFoundError, ValidationError
 from domain.observers import CarStatusObserver, FinancialAuditObserver
 from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
 from domain.rental_state import RentalContext
+from domain.factories import RentalFactory
+from domain.unit_of_work import RentalUnitOfWork
+from domain.specifications import (
+    CarAvailableSpecification,
+    RentalDatesSpecification,
+    RentalDatesOverlapSpecification,
+    RentalCanBeIssuedSpecification,
+    RentalCanBeReturnedSpecification,
+)
 from models import Rental
 from infrastructure.repositories import Repositories
 
@@ -12,6 +21,7 @@ class RentalService:
     def __init__(self, db, repositories: Repositories):
         self.db = db
         self.repositories = repositories
+        self.unit_of_work = RentalUnitOfWork(db, repositories)
 
     def list_rentals(self, current_user, client_id=None, status=None):
         if not current_user.is_admin:
@@ -25,46 +35,40 @@ class RentalService:
         car = self.repositories.cars.get_by_id(payload.car_id)
         if not car:
             raise NotFoundError("Автомобіль не знайдено")
-        if payload.issue_date < date.today():
-            raise ValidationError("Дата видачі не може бути в минулому")
-        if payload.expected_return_date < payload.issue_date:
-            raise ValidationError("Дата повернення раніше дати видачі")
+        if not RentalDatesSpecification().is_satisfied_by(payload):
+            if payload.issue_date < date.today():
+                raise ValidationError("Дата видачі не може бути в минулому")
+            if payload.expected_return_date < payload.issue_date:
+                raise ValidationError("Дата повернення раніше дати видачі")
+            raise ValidationError("Термін прокату має бути хоча б одна доба")
 
         days = (payload.expected_return_date - payload.issue_date).days
         if days < 1:
             raise ValidationError("Термін прокату має бути хоча б одна доба")
 
-        overlapping = self.repositories.rentals.find_overlap(
-            car_id=car.id,
-            issue_date=payload.issue_date,
-            expected_return_date=payload.expected_return_date,
-        )
-        if overlapping:
+        if not RentalDatesOverlapSpecification(
+            self.repositories.rentals
+        ).is_satisfied_by(payload):
             raise ConflictError(
                 "На цей автомобіль уже є заявка або угода на обрані дати"
             )
-        if car.status != "available":
+        if not CarAvailableSpecification().is_satisfied_by(car):
             raise ConflictError("Автомобіль зараз недоступний")
 
         base_cost = VehicleAgeAndTermPricingStrategy().calculate_base_cost(
             car,
             days,
         )
-        rental = Rental(
+        rental = RentalFactory.create(
             client_id=current_user.id,
             car_id=payload.car_id,
             issue_date=payload.issue_date,
             expected_return_date=payload.expected_return_date,
-            deposit_paid=0,
-            deposit_returned=False,
             base_cost=base_cost,
-            total_cost=base_cost,
-            fine_amount=0,
-            status="pending",
         )
         self.repositories.rentals.add(rental)
-        self.db.commit()
-        self.db.refresh(rental)
+        self.unit_of_work.commit()
+        self.unit_of_work.refresh(rental)
         return rental
 
     def issue_rental(self, rental_id: int) -> Rental:
@@ -78,12 +82,16 @@ class RentalService:
         )
         context.attach(CarStatusObserver())
         try:
+            if not RentalCanBeIssuedSpecification().is_satisfied_by(rental):
+                raise ValueError(
+                    "Автомобіль зараз недоступний для видачі"
+                )
             context.issue_car()
-            self.db.commit()
-            self.db.refresh(rental)
+            self.unit_of_work.commit()
+            self.unit_of_work.refresh(rental)
             return rental
         except ValueError as exc:
-            self.db.rollback()
+            self.unit_of_work.rollback()
             raise ConflictError(str(exc)) from exc
 
     def return_rental(self, rental_id: int, payload) -> Rental:
@@ -101,13 +109,17 @@ class RentalService:
         )
         context.attach(CarStatusObserver())
         try:
+            if not RentalCanBeReturnedSpecification().is_satisfied_by(
+                (rental, payload.actual_return_date)
+            ):
+                raise ValueError("Автомобіль не можна повернути у поточному стані")
             context.return_car(
                 payload.actual_return_date,
                 payload.is_damaged,
                 payload.damage_fee,
             )
-            self.db.commit()
-            self.db.refresh(rental)
+            self.unit_of_work.commit()
+            self.unit_of_work.refresh(rental)
             return rental
         except ValueError as exc:
             self.db.rollback()
