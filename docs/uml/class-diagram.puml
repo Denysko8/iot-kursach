@@ -322,6 +322,58 @@ package "API layer — api/" {
   dependencies --> Repositories
 }
 
+package "Factory — factories.py" {
+  class RentalFactory {
+    +create(client_id: int, car_id: int, issue_date: date, expected_return_date: date, base_cost: Decimal): Rental
+  }
+
+  class FinancialTransactionFactory {
+    +create(rental: Rental, transaction_type: str, amount: Decimal, description: str): FinancialTransaction
+  }
+
+  RentalFactory ..> Rental : creates
+  FinancialTransactionFactory ..> FinancialTransaction : creates
+}
+
+package "Specification — specifications.py" {
+  interface ISpecification {
+    +is_satisfied_by(candidate): bool
+  }
+
+  class AndSpecification
+  class CarAvailableSpecification
+  class RentalDatesSpecification
+  class RentalDatesOverlapSpecification
+  class RentalCanBeIssuedSpecification
+  class RentalCanBeReturnedSpecification
+  class UserCanManageRentalSpecification
+
+  ISpecification <|.. AndSpecification
+  ISpecification <|.. CarAvailableSpecification
+  ISpecification <|.. RentalDatesSpecification
+  ISpecification <|.. RentalDatesOverlapSpecification
+  ISpecification <|.. RentalCanBeIssuedSpecification
+  ISpecification <|.. RentalCanBeReturnedSpecification
+  ISpecification <|.. UserCanManageRentalSpecification
+}
+
+package "Unit of Work — unit_of_work.py" {
+  class RentalUnitOfWork {
+    -db: Session
+    +repositories: Repositories
+    +__init__(db: Session, repositories: Optional[Repositories])
+    +commit()
+    +rollback()
+    +refresh(entity)
+  }
+
+  RentalUnitOfWork o-- Repositories
+  RentalService --> RentalUnitOfWork
+  RentalService --> ISpecification
+  RentalService --> RentalFactory
+  RentalService --> FinancialTransactionFactory
+}
+
 ActiveRentalState ..> IRentalCostComponent : builds final cost
 ActiveRentalState ..> BaseRentalCost : creates
 ActiveRentalState ..> LateReturnPenaltyDecorator : applies when overdue
