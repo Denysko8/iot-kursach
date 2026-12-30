@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from datetime import date
 from models import Rental
 from domain.cost_decorator import BaseRentalCost, DamagedReturnPenaltyDecorator, LateReturnPenaltyDecorator
+from domain.money import money
 
 class RentalContext:
     def __init__(self, rental: Rental):
@@ -78,7 +79,7 @@ class ActiveRentalState(IRentalState):
             cost_component = DamagedReturnPenaltyDecorator(cost_component, damage_fee)
 
         final_total = cost_component.get_cost()
-        fines = round(final_total - rental.base_cost, 2)
+        fines = money(final_total - rental.base_cost)
 
         rental.fine_amount = fines
         rental.total_cost = final_total

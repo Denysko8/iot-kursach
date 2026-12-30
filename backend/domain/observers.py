@@ -1,6 +1,7 @@
 from abc import ABC, abstractmethod
 from models import Rental, FinancialTransaction
 from infrastructure.repositories import IFinancialTransactionRepository
+from domain.factories import FinancialTransactionFactory
 
 class IRentalObserver(ABC):
     @abstractmethod
@@ -11,13 +12,13 @@ class FinancialAuditObserver(IRentalObserver):
     def __init__(self, transactions: IFinancialTransactionRepository):
         self.transactions = transactions
 
-    def update(self, rental: Rental, event_type: str, amount: float = 0.0, note: str = ""):
+    def update(self, rental: Rental, event_type: str, amount=0, note: str = ""):
         if amount > 0:
-            tx = FinancialTransaction(
-                rental_id=rental.id,
-                type=event_type,
+            tx = FinancialTransactionFactory.create(
+                rental=rental,
+                transaction_type=event_type,
                 amount=amount,
-                description=note
+                description=note,
             )
             self.transactions.add(tx)
 

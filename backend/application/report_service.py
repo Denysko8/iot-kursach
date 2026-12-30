@@ -8,6 +8,7 @@ from schemas import (
     OccupancyItem,
     OccupancySummary,
 )
+from domain.money import money
 
 
 class ReportService:
@@ -137,45 +138,42 @@ class ReportService:
     def financial_report(self):
         cars = self.repositories.cars.list_all(include_rentals=True)
         reports = []
-        rental_revenue_total = 0.0
-        fine_revenue_total = 0.0
-        active_deposits_total = 0.0
+        rental_revenue_total = money(0)
+        fine_revenue_total = money(0)
+        active_deposits_total = money(0)
 
         for car in cars:
-            rental_revenue = round(
+            rental_revenue = money(
                 sum(
                     rental.base_cost
                     for rental in car.rentals
                     if rental.status in {"completed", "fined"}
-                ),
-                2,
+                ) or money(0)
             )
-            fine_revenue = round(
-                sum(rental.fine_amount for rental in car.rentals),
-                2,
+            fine_revenue = money(
+                sum(
+                    rental.fine_amount for rental in car.rentals
+                ) or money(0)
             )
-            active_deposits = round(
+            active_deposits = money(
                 sum(
                     rental.deposit_paid
                     for rental in car.rentals
                     if rental.status in {"pending", "active"}
                     and not rental.deposit_returned
-                ),
-                2,
+                ) or money(0)
             )
-            profit = round(
-                rental_revenue + fine_revenue - car.market_value,
-                2,
+            profit = money(
+                rental_revenue + fine_revenue - car.market_value
             )
-            payback = round(
+            payback = money(
                 (
                     (rental_revenue + fine_revenue)
                     / car.market_value
                     * 100
                 )
                 if car.market_value
-                else 0,
-                2,
+                else 0
             )
             reports.append(
                 FinancialCarReport(
@@ -196,7 +194,7 @@ class ReportService:
 
         return {
             "cars": reports,
-            "rental_revenue_total": round(rental_revenue_total, 2),
-            "fine_revenue_total": round(fine_revenue_total, 2),
-            "active_deposits_total": round(active_deposits_total, 2),
+            "rental_revenue_total": money(rental_revenue_total),
+            "fine_revenue_total": money(fine_revenue_total),
+            "active_deposits_total": money(active_deposits_total),
         }

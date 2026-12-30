@@ -1,11 +1,15 @@
 from datetime import date, datetime
 from typing import Optional
+from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 
 class ORMModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True,
+        json_encoders={Decimal: float},
+    )
 
 
 class ClientRegister(BaseModel):
@@ -42,9 +46,9 @@ class CarBase(BaseModel):
     model: str = Field(min_length=1, max_length=100)
     car_type: str = Field(min_length=1, max_length=50)
     release_year: int = Field(ge=1900, le=2100)
-    market_value: float = Field(gt=0)
-    daily_rate: float = Field(gt=0)
-    deposit_amount: float = Field(gt=0)
+    market_value: Decimal = Field(gt=0)
+    daily_rate: Decimal = Field(gt=0)
+    deposit_amount: Decimal = Field(gt=0)
 
 
 class CarCreate(CarBase):
@@ -56,9 +60,9 @@ class CarUpdate(BaseModel):
     model: Optional[str] = Field(default=None, min_length=1, max_length=100)
     car_type: Optional[str] = Field(default=None, min_length=1, max_length=50)
     release_year: Optional[int] = Field(default=None, ge=1900, le=2100)
-    market_value: Optional[float] = Field(default=None, gt=0)
-    daily_rate: Optional[float] = Field(default=None, gt=0)
-    deposit_amount: Optional[float] = Field(default=None, gt=0)
+    market_value: Optional[Decimal] = Field(default=None, gt=0)
+    daily_rate: Optional[Decimal] = Field(default=None, gt=0)
+    deposit_amount: Optional[Decimal] = Field(default=None, gt=0)
     status: Optional[str] = None
 
 
@@ -80,7 +84,7 @@ class RentalIssue(BaseModel):
 class RentalReturn(BaseModel):
     actual_return_date: date
     is_damaged: bool = False
-    damage_fee: float = Field(default=0, ge=0)
+    damage_fee: Decimal = Field(default=0, ge=0)
 
 
 class RentalOut(ORMModel):
@@ -90,22 +94,23 @@ class RentalOut(ORMModel):
     issue_date: date
     expected_return_date: date
     actual_return_date: Optional[date] = None
-    deposit_paid: float
+    deposit_paid: Decimal
     deposit_returned: bool
-    base_cost: float
-    fine_amount: float
-    total_cost: float
+    base_cost: Decimal
+    fine_amount: Decimal
+    total_cost: Decimal
     status: str
     client: Optional[ClientOut] = None
     car: Optional[CarOut] = None
 
 
 class CostCalculation(BaseModel):
+    model_config = ConfigDict(json_encoders={Decimal: float})
     car_id: int
     days: int = Field(gt=0)
-    base_cost: float
-    deposit_amount: float
-    daily_rate: float
+    base_cost: Decimal
+    deposit_amount: Decimal
+    daily_rate: Decimal
 
 
 class OccupancyItem(BaseModel):
@@ -138,19 +143,21 @@ class OccupancyReport(BaseModel):
 
 
 class FinancialCarReport(BaseModel):
+    model_config = ConfigDict(json_encoders={Decimal: float})
     car_id: int
     brand: str
     model: str
-    rental_revenue: float
-    fine_revenue: float
-    active_deposits: float
-    market_value: float
-    profit: float
-    payback_percent: float
+    rental_revenue: Decimal
+    fine_revenue: Decimal
+    active_deposits: Decimal
+    market_value: Decimal
+    profit: Decimal
+    payback_percent: Decimal
 
 
 class FinancialReport(BaseModel):
+    model_config = ConfigDict(json_encoders={Decimal: float})
     cars: list[FinancialCarReport]
-    rental_revenue_total: float
-    fine_revenue_total: float
-    active_deposits_total: float
+    rental_revenue_total: Decimal
+    fine_revenue_total: Decimal
+    active_deposits_total: Decimal

@@ -1,5 +1,5 @@
 from datetime import datetime, date
-from sqlalchemy import Column, Integer, String, Float, Boolean, Date, DateTime, ForeignKey
+from sqlalchemy import Column, Integer, String, Numeric, Boolean, Date, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 from database import Base
 
@@ -24,9 +24,9 @@ class Car(Base):
     model = Column(String, nullable=False)
     car_type = Column(String, nullable=False)       # Sedan, SUV, Hatchback
     release_year = Column(Integer, nullable=False)
-    market_value = Column(Float, nullable=False)    # Вартість самого авто
-    daily_rate = Column(Float, nullable=False)      # Ціна прокату за добу
-    deposit_amount = Column(Float, nullable=False)  # Обов'язкова застава
+    market_value = Column(Numeric(12, 2), nullable=False)
+    daily_rate = Column(Numeric(12, 2), nullable=False)
+    deposit_amount = Column(Numeric(12, 2), nullable=False)
     status = Column(String, default="available")    # available, rented, maintenance
 
     rentals = relationship("Rental", back_populates="car")
@@ -42,12 +42,12 @@ class Rental(Base):
     expected_return_date = Column(Date, nullable=False)
     actual_return_date = Column(Date, nullable=True)
 
-    deposit_paid = Column(Float, default=0.0)
+    deposit_paid = Column(Numeric(12, 2), default=0)
     deposit_returned = Column(Boolean, default=False)
 
-    base_cost = Column(Float, default=0.0)
-    fine_amount = Column(Float, default=0.0)
-    total_cost = Column(Float, default=0.0)
+    base_cost = Column(Numeric(12, 2), default=0)
+    fine_amount = Column(Numeric(12, 2), default=0)
+    total_cost = Column(Numeric(12, 2), default=0)
     status = Column(String, default="pending")      # pending, active, completed, fined
 
     client = relationship("Client", back_populates="rentals")
@@ -60,7 +60,7 @@ class FinancialTransaction(Base):
     id = Column(Integer, primary_key=True, index=True)
     rental_id = Column(Integer, ForeignKey("rentals.id"), nullable=False)
     type = Column(String, nullable=False)           # deposit_in, deposit_out, rental_payment, fine_payment
-    amount = Column(Float, nullable=False)
+    amount = Column(Numeric(12, 2), nullable=False)
     description = Column(String, nullable=True)
     timestamp = Column(DateTime, default=datetime.utcnow)
 
