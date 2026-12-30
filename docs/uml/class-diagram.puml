@@ -20,9 +20,9 @@ package "SQLAlchemy models" {
     +model: str
     +car_type: str
     +release_year: int
-    +market_value: float
-    +daily_rate: float
-    +deposit_amount: float
+    +market_value: Decimal
+    +daily_rate: Decimal
+    +deposit_amount: Decimal
     +status: str
     +rentals: List[Rental]
   }
@@ -34,11 +34,11 @@ package "SQLAlchemy models" {
     +issue_date: date
     +expected_return_date: date
     +actual_return_date: Optional[date]
-    +deposit_paid: float
+    +deposit_paid: Decimal
     +deposit_returned: bool
-    +base_cost: float
-    +fine_amount: float
-    +total_cost: float
+    +base_cost: Decimal
+    +fine_amount: Decimal
+    +total_cost: Decimal
     +status: str
     +client: Client
     +car: Car
@@ -49,7 +49,7 @@ package "SQLAlchemy models" {
     +id: int
     +rental_id: int
     +type: str
-    +amount: float
+    +amount: Decimal
     +description: Optional[str]
     +timestamp: datetime
   }
@@ -61,15 +61,15 @@ package "SQLAlchemy models" {
 
 package "Strategy — pricing_strategy.py" {
   interface IPricingStrategy {
-    +calculate_base_cost(car: Car, days: int): float
+    +calculate_base_cost(car: Car, days: int): Decimal
   }
 
   class StandardPricingStrategy {
-    +calculate_base_cost(car: Car, days: int): float
+    +calculate_base_cost(car: Car, days: int): Decimal
   }
 
   class VehicleAgeAndTermPricingStrategy {
-    +calculate_base_cost(car: Car, days: int): float
+    +calculate_base_cost(car: Car, days: int): Decimal
   }
 
   IPricingStrategy <|.. StandardPricingStrategy
@@ -78,35 +78,35 @@ package "Strategy — pricing_strategy.py" {
 
 package "Decorator — cost_decorator.py" {
   interface IRentalCostComponent {
-    +get_cost(): float
+    +get_cost(): Decimal
     +get_description(): str
   }
 
   class BaseRentalCost {
-    -_amount: float
-    +__init__(amount: float)
-    +get_cost(): float
+    -_amount: Decimal
+    +__init__(amount: Decimal)
+    +get_cost(): Decimal
     +get_description(): str
   }
 
   abstract class CostDecorator {
     #_wrapped: IRentalCostComponent
     +__init__(wrapped: IRentalCostComponent)
-    +get_cost(): float
+    +get_cost(): Decimal
     +get_description(): str
   }
 
   class DamagedReturnPenaltyDecorator {
     -_damage_fee: float
-    +__init__(wrapped: IRentalCostComponent, damage_fee: float)
-    +get_cost(): float
+    +__init__(wrapped: IRentalCostComponent, damage_fee: Decimal)
+    +get_cost(): Decimal
     +get_description(): str
   }
 
   class LateReturnPenaltyDecorator {
-    -_penalty: float
-    +__init__(wrapped: IRentalCostComponent, overdue_days: int, daily_rate: float)
-    +get_cost(): float
+    -_penalty: Decimal
+    +__init__(wrapped: IRentalCostComponent, overdue_days: int, daily_rate: Decimal)
+    +get_cost(): Decimal
     +get_description(): str
   }
 
@@ -125,10 +125,10 @@ package "State — rental_state.py" {
     +__init__(rental: Rental)
     -_resolve_state(status: str): IRentalState
     +attach(observer: IRentalObserver)
-    +notify(event_type: str, amount: float = 0.0, note: str = "")
+    +notify(event_type: TransactionType, amount: Decimal = 0.0, note: str = "")
     +set_state(state: IRentalState)
     +issue_car()
-    +return_car(actual_return: date, is_damaged: bool, damage_fee: float = 0.0)
+    +return_car(actual_return: date, is_damaged: bool, damage_fee: Decimal = 0.0)
   }
 
   interface IRentalState {
@@ -166,17 +166,17 @@ package "State — rental_state.py" {
 
 package "Observer — observers.py" {
   interface IRentalObserver {
-    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+    +update(rental: Rental, event_type: TransactionType, amount: Decimal = 0.0, note: str = "")
   }
 
   class FinancialAuditObserver {
     -transactions: IFinancialTransactionRepository
     +__init__(transactions: IFinancialTransactionRepository)
-    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+    +update(rental: Rental, event_type: TransactionType, amount: Decimal = 0.0, note: str = "")
   }
 
   class CarStatusObserver {
-    +update(rental: Rental, event_type: str, amount: float = 0.0, note: str = "")
+    +update(rental: Rental, event_type: TransactionType, amount: Decimal = 0.0, note: str = "")
   }
 
   IRentalObserver <|.. FinancialAuditObserver
@@ -205,9 +205,11 @@ package "Repository — repositories.py" {
 
   interface IRentalRepository {
     +get_by_id(rental_id: int): Optional[Rental]
+    +get_by_id_for_update(rental_id: int): Optional[Rental]
     +list_all(client_id: Optional[int], status: Optional[str]): List[Rental]
     +find_overlap(car_id: int, issue_date: date, expected_return_date: date): Optional[Rental]
     +add(rental: Rental)
+    +create_if_available(rental: Rental): bool
     +add_many(rentals: List[Rental])
   }
 
@@ -261,8 +263,8 @@ package "Application layer — application/" {
     +__init__(db: Session, repositories: Repositories)
     +list_rentals(current_user: Client, client_id: Optional[int], status: Optional[str]): List[Rental]
     +create_rental(payload: RentalCreate, current_user: Client): Rental
-    +issue_rental(rental_id: int): Rental
-    +return_rental(rental_id: int, payload: RentalReturn): Rental
+    +issue_rental(rental_id: int, current_user: Client): Rental
+    +return_rental(rental_id: int, payload: RentalReturn, current_user: Client): Rental
     +calculate_cost(car_id: int, days: int): CostCalculation
   }
 

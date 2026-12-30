@@ -1,0 +1,41 @@
+@startuml
+title Видача автомобіля клієнту
+autonumber
+
+actor "Адміністратор" as Admin
+participant "FastAPI\nrentals_router" as API
+participant "RentalService" as Service
+participant "RentalUnitOfWork" as UoW
+participant "RentalRepository" as Repo
+participant "RentalContext\n(State)" as Context
+participant "FinancialAuditObserver" as Audit
+participant "CarStatusObserver" as CarObserver
+database "Database" as DB
+
+Admin -> API: POST /api/rentals/{id}/issue
+API -> Service: issue_rental(id, admin)
+Service -> Repo: get_by_id_for_update(id)
+Repo -> DB: SELECT rental FOR UPDATE
+DB --> Repo: rental + car
+Repo --> Service: rental
+Service -> Service: validate ownership and issue specification
+Service -> Context: issue_car()
+Context -> Context: PendingDepositState.issue_car()
+Context -> Audit: update(deposit_in, deposit)
+Audit -> Repo: add(financial transaction)
+Context -> CarObserver: update(deposit_in)
+CarObserver -> CarObserver: set car status = rented
+Service -> UoW: commit()
+UoW -> DB: COMMIT rental, car, transaction
+DB --> UoW: committed
+Service -> UoW: refresh(rental)
+Service --> API: updated rental
+API --> Admin: 200 OK
+
+alt Rental is missing or invalid
+  Service --> API: NotFound / Conflict / Forbidden
+  API --> Admin: corresponding HTTP error
+else Commit fails
+  UoW -> DB: ROLLBACK
+end
+@enduml

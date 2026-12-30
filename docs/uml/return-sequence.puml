@@ -1,0 +1,53 @@
+@startuml
+title Повернення автомобіля
+autonumber
+
+actor "Адміністратор" as Admin
+participant "FastAPI\nrentals_router" as API
+participant "RentalService" as Service
+participant "RentalUnitOfWork" as UoW
+participant "RentalRepository" as Repo
+participant "RentalContext\n(State)" as Context
+participant "ActiveRentalState" as State
+participant "Cost Decorators" as Cost
+participant "FinancialAuditObserver" as Audit
+participant "CarStatusObserver" as CarObserver
+database "Database" as DB
+
+Admin -> API: POST /api/rentals/{id}/return
+API -> Service: return_rental(id, payload, admin)
+Service -> Repo: get_by_id_for_update(id)
+Repo -> DB: SELECT rental FOR UPDATE
+DB --> Repo: active rental + car
+Repo --> Service: rental
+Service -> Service: validate ownership, date and return specification
+Service -> Context: return_car(date, damage details)
+Context -> State: return_car(...)
+State -> Cost: calculate rental + late/damage penalties
+Cost --> State: final cost and fines
+State -> Audit: update(rental_payment)
+Audit -> Repo: add(rental payment transaction)
+State -> Audit: update(deposit_out)
+Audit -> Repo: add(deposit return transaction)
+
+opt Fine is due
+  State -> Audit: update(fine_payment)
+  Audit -> Repo: add(fine transaction)
+end
+
+State -> CarObserver: update(deposit_out)
+CarObserver -> CarObserver: set car status = available
+Service -> UoW: commit()
+UoW -> DB: COMMIT rental, car, transactions
+DB --> UoW: committed
+Service -> UoW: refresh(rental)
+Service --> API: completed/fined rental
+API --> Admin: 200 OK
+
+alt Rental is missing or invalid
+  Service --> API: NotFound / Conflict / Forbidden
+  API --> Admin: corresponding HTTP error
+else Commit fails
+  UoW -> DB: ROLLBACK all changes
+end
+@enduml
