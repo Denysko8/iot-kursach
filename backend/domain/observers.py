@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from models import Rental, FinancialTransaction
-from repositories import IFinancialTransactionRepository
+from infrastructure.repositories import IFinancialTransactionRepository
 
 class IRentalObserver(ABC):
     @abstractmethod

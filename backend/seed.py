@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from database import Base, engine, SessionLocal
 from models import Client, Car, Rental, FinancialTransaction
-from repositories import Repositories
+from infrastructure.repositories import Repositories
 from security import hash_password, is_password_hash
 
 
