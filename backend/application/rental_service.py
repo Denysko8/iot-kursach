@@ -1,6 +1,11 @@
 from datetime import date
 
-from application.exceptions import ConflictError, NotFoundError, ValidationError
+from application.exceptions import (
+    ConflictError,
+    ForbiddenError,
+    NotFoundError,
+    ValidationError,
+)
 from domain.observers import CarStatusObserver, FinancialAuditObserver
 from domain.pricing_strategy import VehicleAgeAndTermPricingStrategy
 from domain.rental_state import RentalContext
@@ -9,9 +14,9 @@ from domain.unit_of_work import RentalUnitOfWork
 from domain.specifications import (
     CarAvailableSpecification,
     RentalDatesSpecification,
-    RentalDatesOverlapSpecification,
     RentalCanBeIssuedSpecification,
     RentalCanBeReturnedSpecification,
+    UserCanManageRentalSpecification,
 )
 from models import Rental
 from infrastructure.repositories import Repositories
@@ -46,12 +51,6 @@ class RentalService:
         if days < 1:
             raise ValidationError("Термін прокату має бути хоча б одна доба")
 
-        if not RentalDatesOverlapSpecification(
-            self.repositories.rentals
-        ).is_satisfied_by(payload):
-            raise ConflictError(
-                "На цей автомобіль уже є заявка або угода на обрані дати"
-            )
         if not CarAvailableSpecification().is_satisfied_by(car):
             raise ConflictError("Автомобіль зараз недоступний")
 
@@ -66,15 +65,20 @@ class RentalService:
             expected_return_date=payload.expected_return_date,
             base_cost=base_cost,
         )
-        self.repositories.rentals.add(rental)
+        if not self.repositories.rentals.create_if_available(rental):
+            raise ConflictError(
+                "На цей автомобіль уже є заявка або угода на обрані дати"
+            )
         self.unit_of_work.commit()
         self.unit_of_work.refresh(rental)
         return rental
 
-    def issue_rental(self, rental_id: int) -> Rental:
-        rental = self.repositories.rentals.get_by_id(rental_id)
+    def issue_rental(self, rental_id: int, current_user) -> Rental:
+        rental = self.repositories.rentals.get_by_id_for_update(rental_id)
         if not rental:
             raise NotFoundError("Угоду не знайдено")
+        if not UserCanManageRentalSpecification(current_user).is_satisfied_by(rental):
+            raise ForbiddenError("Користувач не може керувати цією угодою")
 
         context = RentalContext(rental)
         context.attach(
@@ -94,10 +98,12 @@ class RentalService:
             self.unit_of_work.rollback()
             raise ConflictError(str(exc)) from exc
 
-    def return_rental(self, rental_id: int, payload) -> Rental:
-        rental = self.repositories.rentals.get_by_id(rental_id)
+    def return_rental(self, rental_id: int, payload, current_user) -> Rental:
+        rental = self.repositories.rentals.get_by_id_for_update(rental_id)
         if not rental:
             raise NotFoundError("Угоду не знайдено")
+        if not UserCanManageRentalSpecification(current_user).is_satisfied_by(rental):
+            raise ForbiddenError("Користувач не може керувати цією угодою")
         if payload.actual_return_date < rental.issue_date:
             raise ValidationError(
                 "Фактична дата повернення раніше дати видачі"
@@ -122,7 +128,7 @@ class RentalService:
             self.unit_of_work.refresh(rental)
             return rental
         except ValueError as exc:
-            self.db.rollback()
+            self.unit_of_work.rollback()
             raise ConflictError(str(exc)) from exc
 
     def calculate_cost(self, car_id: int, days: int):

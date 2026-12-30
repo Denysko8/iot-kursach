@@ -53,10 +53,10 @@ def create_rental(
 def issue_rental(
     rental_id: int,
     service: RentalService = Depends(get_rental_service),
-    _admin: Client = Depends(require_admin),
+    current_user: Client = Depends(require_admin),
 ):
     try:
-        return service.issue_rental(rental_id)
+        return service.issue_rental(rental_id, current_user)
     except ApplicationError as exc:
         raise raise_application_error(exc)
 
@@ -66,10 +66,10 @@ def return_rental(
     rental_id: int,
     payload: RentalReturn,
     service: RentalService = Depends(get_rental_service),
-    _admin: Client = Depends(require_admin),
+    current_user: Client = Depends(require_admin),
 ):
     try:
-        return service.return_rental(rental_id, payload)
+        return service.return_rental(rental_id, payload, current_user)
     except ApplicationError as exc:
         raise raise_application_error(exc)
 

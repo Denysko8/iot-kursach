@@ -4,6 +4,7 @@ from typing import Optional, Protocol
 from sqlalchemy.orm import Session, joinedload, selectinload
 
 from models import Car, Client, FinancialTransaction, Rental
+from domain.enums import CarStatus, RentalStatus
 
 
 class IClientRepository(Protocol):
@@ -41,6 +42,7 @@ class ICarRepository(Protocol):
 
 class IRentalRepository(Protocol):
     def get_by_id(self, rental_id: int) -> Optional[Rental]: ...
+    def get_by_id_for_update(self, rental_id: int) -> Optional[Rental]: ...
 
     def list_all(
         self,
@@ -56,6 +58,7 @@ class IRentalRepository(Protocol):
     ) -> Optional[Rental]: ...
 
     def add(self, rental: Rental) -> None: ...
+    def create_if_available(self, rental: Rental) -> bool: ...
 
     def add_many(self, rentals: list[Rental]) -> None: ...
 
@@ -138,6 +141,15 @@ class RentalRepository:
             .first()
         )
 
+    def get_by_id_for_update(self, rental_id: int) -> Optional[Rental]:
+        return (
+            self.db.query(Rental)
+            .options(joinedload(Rental.client), joinedload(Rental.car))
+            .filter(Rental.id == rental_id)
+            .with_for_update()
+            .first()
+        )
+
     def list_all(
         self,
         client_id: Optional[int] = None,
@@ -161,13 +173,38 @@ class RentalRepository:
     ) -> Optional[Rental]:
         return self.db.query(Rental).filter(
             Rental.car_id == car_id,
-            Rental.status.in_(("pending", "active")),
+            Rental.status.in_((
+                RentalStatus.PENDING.value,
+                RentalStatus.ACTIVE.value,
+            )),
             Rental.issue_date < expected_return_date,
             Rental.expected_return_date > issue_date,
         ).first()
 
     def add(self, rental: Rental) -> None:
         self.db.add(rental)
+
+    def create_if_available(self, rental: Rental) -> bool:
+        car = (
+            self.db.query(Car)
+            .filter(Car.id == rental.car_id)
+            .with_for_update()
+            .first()
+        )
+        if car is None or car.status != CarStatus.AVAILABLE.value:
+            return False
+
+        overlap = self.find_overlap(
+            car_id=rental.car_id,
+            issue_date=rental.issue_date,
+            expected_return_date=rental.expected_return_date,
+        )
+        if overlap is not None:
+            return False
+
+        rental.car = car
+        self.db.add(rental)
+        return True
 
     def add_many(self, rentals: list[Rental]) -> None:
         self.db.add_all(rentals)
