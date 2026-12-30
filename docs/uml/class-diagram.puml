@@ -254,6 +254,74 @@ package "Repository — repositories.py" {
   Repositories o-- IFinancialTransactionRepository
 }
 
+package "Application layer — application/" {
+  class RentalService {
+    -db: Session
+    -repositories: Repositories
+    +__init__(db: Session, repositories: Repositories)
+    +list_rentals(current_user: Client, client_id: Optional[int], status: Optional[str]): List[Rental]
+    +create_rental(payload: RentalCreate, current_user: Client): Rental
+    +issue_rental(rental_id: int): Rental
+    +return_rental(rental_id: int, payload: RentalReturn): Rental
+    +calculate_cost(car_id: int, days: int): CostCalculation
+  }
+
+  class ReportService {
+    -repositories: Repositories
+    +__init__(repositories: Repositories)
+    -_rental_days_in_period(rentals: List[Rental], period_start: date, period_end: date, today: date): int
+    +occupancy_report(start_date: Optional[date], end_date: Optional[date]): OccupancyReport
+    +financial_report(): FinancialReport
+  }
+
+  class CarService {
+    -db: Session
+    -repositories: Repositories
+    +__init__(db: Session, repositories: Repositories)
+    +list_cars(status: Optional[str], brand: Optional[str]): List[Car]
+    +get_car(car_id: int): Car
+    +create_car(payload: CarCreate): Car
+    +update_car(car_id: int, payload: CarUpdate): Car
+    +delete_car(car_id: int)
+  }
+
+  abstract class ApplicationError
+  class NotFoundError
+  class ConflictError
+  class ValidationError
+  class ForbiddenError
+
+  ApplicationError <|-- NotFoundError
+  ApplicationError <|-- ConflictError
+  ApplicationError <|-- ValidationError
+  ApplicationError <|-- ForbiddenError
+  RentalService --> Repositories
+  ReportService --> Repositories
+  CarService --> Repositories
+  RentalService --> RentalContext
+  RentalService --> VehicleAgeAndTermPricingStrategy
+  ReportService --> Car
+  ReportService --> Rental
+  CarService --> Car
+}
+
+package "API layer — api/" {
+  class auth_router
+  class cars_router
+  class rentals_router
+  class reports_router
+  class dependencies
+
+  auth_router --> Repositories
+  cars_router --> CarService
+  rentals_router --> RentalService
+  reports_router --> ReportService
+  dependencies --> CarService
+  dependencies --> RentalService
+  dependencies --> ReportService
+  dependencies --> Repositories
+}
+
 ActiveRentalState ..> IRentalCostComponent : builds final cost
 ActiveRentalState ..> BaseRentalCost : creates
 ActiveRentalState ..> LateReturnPenaltyDecorator : applies when overdue
